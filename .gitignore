@@ -1,0 +1,7 @@
+# local runtime + environment (never commit)
+.venv/
+data/
+.pytest_cache/
+__pycache__/
+*.pyc
+.DS_Store
