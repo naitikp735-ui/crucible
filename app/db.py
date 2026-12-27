@@ -1,7 +1,8 @@
-"""SQLite persistence for datasets, runs, votes and persisted job state."""
+"""SQLite persistence for datasets, runs, votes, API keys and persisted job state."""
 import hashlib
 import json
 import re
+import secrets
 import sqlite3
 import threading
 import time
@@ -33,7 +34,14 @@ CREATE TABLE IF NOT EXISTS votes (
   base_text TEXT, adapter_text TEXT, winner TEXT, created_at REAL
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS api_keys (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT UNIQUE NOT NULL,
+  label TEXT NOT NULL DEFAULT '', system_prompt TEXT NOT NULL DEFAULT '',
+  created_at REAL
+);
 """
+
+API_KEY_PROMPT_MAX = 8000
 
 DATASET_COLS = ["id", "name", "filename", "rows", "train_rows", "valid_rows",
                 "report_json", "created_at", "builtin"]
@@ -138,9 +146,10 @@ class Store:
                 out.append(json.loads(line))
         return out
 
-    def add_dataset(self, name, filename, content, prompt_col=None, completion_col=None):
+    def add_dataset(self, name, filename, content, prompt_col=None, completion_col=None, system_col=None):
         examples, report = data_prep.parse_dataset_text(
-            content, filename or "", prompt_col=prompt_col, completion_col=completion_col)
+            content, filename or "", prompt_col=prompt_col, completion_col=completion_col,
+            system_col=system_col)
         if not examples:
             raise ValueError("no valid rows found: " + json.dumps(report))
         train, valid = data_prep.split_examples(examples)
@@ -240,6 +249,78 @@ class Store:
             self.conn.commit()
         return True
 
+    # ---------- API keys ----------
+    def create_api_key(self, label="", system_prompt="", key=None):
+        token = (str(key).strip() if key is not None else "crk_" + secrets.token_urlsafe(24))
+        if not token:
+            raise ValueError("API key cannot be empty")
+        label = str(label or "").strip()[:80]
+        prompt = str(system_prompt or "").strip()
+        if len(prompt) > API_KEY_PROMPT_MAX:
+            raise ValueError(f"System prompt is too long (max {API_KEY_PROMPT_MAX} characters)")
+        with self._lock:
+            try:
+                self.conn.execute(
+                    "INSERT INTO api_keys(key,label,system_prompt,created_at) VALUES(?,?,?,?)",
+                    (token, label, prompt, time.time()))
+            except sqlite3.IntegrityError:
+                raise ValueError("API key already exists")
+            self.conn.commit()
+            row = self.conn.execute("SELECT * FROM api_keys WHERE key=?", (token,)).fetchone()
+        return dict(row)
+
+    def get_api_key(self, key):
+        with self._lock:
+            row = self.conn.execute("SELECT * FROM api_keys WHERE key=?", (str(key or ""),)).fetchone()
+        return dict(row) if row else None
+
+    def get_api_key_by_id(self, key_id):
+        with self._lock:
+            row = self.conn.execute("SELECT * FROM api_keys WHERE id=?", (key_id,)).fetchone()
+        return dict(row) if row else None
+
+    def list_api_keys(self):
+        with self._lock:
+            rows = self.conn.execute("SELECT * FROM api_keys ORDER BY id ASC").fetchall()
+        return [dict(r) for r in rows]
+
+    def update_api_key(self, key_id, label=None, system_prompt=None):
+        row = self.get_api_key_by_id(key_id)
+        if not row:
+            return None
+        sets, vals = [], []
+        if label is not None:
+            sets.append("label=?")
+            vals.append(str(label).strip()[:80])
+        if system_prompt is not None:
+            prompt = str(system_prompt).strip()
+            if len(prompt) > API_KEY_PROMPT_MAX:
+                raise ValueError(f"System prompt is too long (max {API_KEY_PROMPT_MAX} characters)")
+            sets.append("system_prompt=?")
+            vals.append(prompt)
+        if not sets:
+            return row
+        vals.append(key_id)
+        with self._lock:
+            self.conn.execute(f"UPDATE api_keys SET {', '.join(sets)} WHERE id=?", vals)
+            self.conn.commit()
+        return self.get_api_key_by_id(key_id)
+
+    def delete_api_key(self, key_id):
+        with self._lock:
+            cur = self.conn.execute("DELETE FROM api_keys WHERE id=?", (key_id,))
+            self.conn.commit()
+        return cur.rowcount > 0
+
+    def ensure_default_api_key(self):
+        token = self.get_meta("default_api_key")
+        row = self.get_api_key(token) if token else None
+        if row:
+            return row
+        row = self.create_api_key(label="default")
+        self.set_meta("default_api_key", row["key"])
+        return row
+
     # ---------- votes ----------
     def add_vote(self, run_id, prompt, base_text, adapter_text, winner):
         if winner not in ("base", "adapter", "tie"):
@@ -269,6 +350,28 @@ class Store:
             **counts, "total": total,
             "adapter_win_rate": round(counts["adapter"] * 100.0 / total, 1) if total else None,
         }
+
+
+def find_api_key(db_path, token):
+    """Read-only lookup used by the standalone proxy process (sees prompt updates live)."""
+    if not token or not db_path or not Path(db_path).exists():
+        return None
+    try:
+        conn = sqlite3.connect(str(db_path), timeout=1.0)
+        conn.row_factory = sqlite3.Row
+        try:
+            row = conn.execute(
+                "SELECT id,key,label,system_prompt FROM api_keys WHERE key=?", (str(token),)).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None
+
+
+def mask_api_key(key):
+    key = str(key or "")
+    return f"{key[:8]}…{key[-4:]}" if len(key) > 12 else "••••"
 
 
 def sha256_file(path):

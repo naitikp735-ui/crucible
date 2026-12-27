@@ -31,6 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PORT = 7860
 PYTHON = ROOT / ".venv" / "bin" / "python"
 SAMPLE_DATASET = ROOT / "examples" / "sample-hardware-shop.jsonl"
+SMOKE_SYSTEM = "You are a hardware shop assistant. Reply in one short line and quote prices in rupees."
 
 
 class SmokeFailure(RuntimeError):
@@ -176,8 +177,13 @@ def ensure_model(client, state):
 
 
 def upload_sample(client):
-    content = SAMPLE_DATASET.read_text(encoding="utf-8")
-    expected = sum(1 for ln in content.splitlines() if ln.strip())
+    rows = [json.loads(ln) for ln in SAMPLE_DATASET.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    for row in rows:
+        messages = row.get("messages") or []
+        if not any(m.get("role") == "system" for m in messages):
+            row["messages"] = [{"role": "system", "content": SMOKE_SYSTEM}] + messages
+    expected = len(rows)
+    content = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
     ds = client.post("/api/datasets", {
         "name": "Smoke Hardware Shop",
         "filename": SAMPLE_DATASET.name,
@@ -186,7 +192,10 @@ def upload_sample(client):
     report = ds.get("report") or {}
     say(ds.get("rows", 0) == expected and ds.get("valid_rows", 0) >= 1, "sample dataset uploaded & validated",
         f"{ds['id']} · {ds['rows']} rows → {ds['train_rows']} train / {ds['valid_rows']} held-out")
+    say(report.get("with_system") == expected, "system prompt kept on every dataset row",
+        f"{report.get('with_system')}/{expected} rows with system message")
     info(f"validation report: total={report.get('total', '?')} valid={report.get('valid', '?')} "
+         f"with_system={report.get('with_system', '?')} "
          f"duplicates_dropped={report.get('dropped_duplicates', '?')} "
          f"invalid_dropped={report.get('dropped_invalid', '?')} "
          f"empty_dropped={report.get('dropped_empty', '?')}")
@@ -253,6 +262,8 @@ def check_brain(client, run):
     base_probs = b.get("base_probs") or []
     say(len(base_probs) == 5, "base top-5 next-token probs from real forward pass",
         ", ".join(f"{p['token']}={p['prob']:.3f}" for p in base_probs[:3]))
+    say(b.get("probe_system") == SMOKE_SYSTEM, "brain probe kept the dataset system prompt",
+        f"probe_system: “{(b.get('probe_system') or '')[:56]}”")
     probed = [s for s in snaps if s.get("probs")]
     say(len(probed) >= 2, "adapter top-5 probs probed at checkpoints",
         f"steps {[s['step'] for s in probed]} · prompt: “{(b.get('probe_prompt') or '')[:48]}”")
@@ -271,9 +282,14 @@ def check_brain(client, run):
 def check_eval(client, run):
     valid = client.get(f"/api/runs/{run['id']}/valid?limit=3").get("valid") or []
     say(len(valid) >= 1, "held-out validation prompts available", f"{len(valid)} loaded from valid.jsonl")
+    say(valid[0].get("system") == SMOKE_SYSTEM, "held-out prompts keep their system prompt",
+        f"system: “{(valid[0].get('system') or '')[:56]}”")
     prompts = [v["prompt"] for v in valid[:2]]
     res = client.post("/api/evaluate", {"run_id": run["id"], "prompts": prompts, "max_tokens": 80, "temperature": 0.0})
     rows = res.get("results") or []
+    say(bool(rows) and all(r.get("system") == SMOKE_SYSTEM for r in rows),
+        "evaluation passes each held-out system prompt to the worker",
+        f"{sum(1 for r in rows if r.get('system') == SMOKE_SYSTEM)}/{len(rows)} results kept it")
     differing = [r for r in rows if r["base"].strip() != r["adapter"].strip()]
     say(len(differing) >= 1, "base vs adapter outputs differ on held-out prompt(s)",
         f"{len(differing)}/{len(rows)} prompts differ")
@@ -488,7 +504,32 @@ def check_serve(client, run):
     say(bool(t.get("ok")) and bool((t.get("reply") or "").strip()), "in-app API test passed",
         f"{t.get('ms')} ms · “{' '.join((t.get('reply') or '').split())[:90]}”")
 
-    # 5) API tester probe endpoint
+    # 5) Per-key saved system prompt: create a key, list it masked, probe through it, update live.
+    made = client.post("/api/keys", {"label": "smoke system key", "system_prompt": SMOKE_SYSTEM})
+    extra_key, extra_id = made.get("key"), made.get("id")
+    if not extra_key or not extra_id:
+        raise SmokeFailure(f"key creation failed: {made}")
+    try:
+        keys = client.get("/api/keys").get("keys") or []
+        listed = next((k for k in keys if k.get("id") == extra_id), None)
+        say(bool(listed) and listed.get("system_prompt") == SMOKE_SYSTEM and extra_key not in json.dumps(keys),
+            "per-key system prompt saved and raw key masked in list",
+            f"key {listed.get('key_masked') if listed else 'missing'} · prompt kept")
+        pk = client.post("/api/serve/probe", {"url": chat_url, "api_key": extra_key, "model": "crucible",
+                                              "prompt": "Say hello in one short line.", "temperature": 0.0,
+                                              "max_tokens": 40}, timeout=200)
+        say(pk.get("http_status") == 200 and pk.get("ok") and bool((pk.get("reply") or "").strip()),
+            "key with saved system prompt authenticates through the proxy",
+            f"{pk.get('ms')} ms · “{' '.join((pk.get('reply') or '').split())[:70]}”")
+        upd = client.call("PATCH", f"/api/keys/{extra_id}", {"system_prompt": "Answer in one word."})
+        say(upd.get("system_prompt") == "Answer in one word.", "per-key system prompt updates live", upd.get("key_masked", ""))
+    finally:
+        try:
+            client.call("DELETE", f"/api/keys/{extra_id}")
+        except Exception:
+            pass
+
+    # 6) API tester probe endpoint
     pr = client.post("/api/serve/probe", {"url": chat_url, "api_key": key, "model": "crucible",
                                           "prompt": "What is the price of 2 inch PVC pipe?", "temperature": 0.1,
                                           "max_tokens": 60}, timeout=200)
@@ -614,6 +655,8 @@ def main():
             f"{plan['config']['iters']} iters · save every {plan['config']['save_every']} · rank {plan['trainable'].get('rank')} · "
             f"{plan['stats']['train_rows']} train / {plan['stats']['valid_rows']} valid rows · "
             f"{plan['ram']['estimated_gb']} GB est. RAM · {plan['trainable']['pct']}% trainable · est {plan.get('time_est', {}).get('seconds_min')}–{plan.get('time_est', {}).get('seconds_max')}s")
+        say(plan["stats"].get("with_system") == ds["rows"], "preflight counts rows with system prompts",
+            f"{plan['stats'].get('with_system')}/{ds['rows']}")
         for w in (plan.get("warnings") or []):
             info(f"warning: {w}")
         started_run = client.post("/api/train/start", cfg)

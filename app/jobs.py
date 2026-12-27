@@ -6,7 +6,6 @@ import os
 import platform
 import queue
 import re
-import secrets
 import shutil
 import socket
 import subprocess
@@ -487,6 +486,7 @@ class JobManager:
         num_layers = int(cfg["num_layers"])
         brain_data = {
             "probe_prompt": run.get("probe_prompt") or "",
+            "probe_system": cfg.get("probe_system") or "",
             "layers": layers,
             "trained_layers": list(range(max(0, layers - num_layers), layers)),
             "modules": config.MODULES,
@@ -775,6 +775,7 @@ class JobManager:
         data = read_json(brain_path, {}) or {}
         data.setdefault("snapshots", [])
         data["probe_prompt"] = run.get("probe_prompt") or data.get("probe_prompt") or ""
+        data["probe_system"] = (run.get("config") or {}).get("probe_system") or data.get("probe_system") or ""
         data.setdefault("base_probs", None)
 
         deltas = brain.normalize_deltas(brain.adapter_deltas(ckpt_file))
@@ -789,8 +790,9 @@ class JobManager:
         }
         if with_probs:
             prompt = data.get("probe_prompt") or ""
+            system = data.get("probe_system") or ""
             if data.get("base_probs") is None:
-                base = self._probe(model_path, None, prompt)
+                base = self._probe(model_path, None, prompt, system)
                 if base is not None:
                     data["base_probs"] = base
             # Build an isolated adapter dir so the probe reflects exactly this checkpoint.
@@ -803,7 +805,7 @@ class JobManager:
             if cfg_src.exists():
                 shutil.copyfile(cfg_src, tmp_dir / "adapter_config.json")
             try:
-                probs = self._probe(model_path, tmp_dir, prompt)
+                probs = self._probe(model_path, tmp_dir, prompt, system)
             finally:
                 shutil.rmtree(tmp_dir, ignore_errors=True)
             if probs is not None:
@@ -818,9 +820,9 @@ class JobManager:
         data["snapshot_probe_steps"] = sorted(psteps)
         write_json_atomic(brain_path, data)
 
-    def _probe(self, model_path, adapter_dir, prompt):
+    def _probe(self, model_path, adapter_dir, prompt, system=""):
         cmd = [config.PYTHON, "-m", "app.brain_probe", "--model", model_path,
-               "--prompt", prompt]
+               "--prompt", prompt, "--system", system or ""]
         if adapter_dir:
             cmd += ["--adapter-path", str(adapter_dir)]
         try:
@@ -974,9 +976,11 @@ class JobManager:
                 raise RuntimeError("model server failed to start" + (f" · {tail}" if tail else ""))
 
             pub_port = free_port(8080)
-            api_key = "crk_" + secrets.token_urlsafe(20)
+            key_row = self.store.ensure_default_api_key()
+            api_key = key_row["key"]
             proxy_cmd = [config.PYTHON, "-m", "app.api_proxy", "--port", str(pub_port),
-                         "--upstream", f"http://127.0.0.1:{internal_port}", "--api-key", api_key]
+                         "--upstream", f"http://127.0.0.1:{internal_port}",
+                         "--db-path", str(self.store.path)]
             proxy_proc = subprocess.Popen(proxy_cmd, cwd=str(config.ROOT),
                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self._serve_procs = [server_proc, proxy_proc]
@@ -993,6 +997,7 @@ class JobManager:
                 "base_url": f"http://127.0.0.1:{pub_port}",
                 "public_port": pub_port,
                 "api_key": api_key,
+                "api_key_id": key_row["id"],
                 "model": "crucible",
                 "label": label,
                 "source_kind": source_kind,

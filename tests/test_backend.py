@@ -1,12 +1,14 @@
 import hashlib
 import json
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import numpy as np
 
-from app import brain, bundle, data_prep, jobs
+from app import brain, bundle, data_prep, eval_worker, jobs
 from app.jobs import JobConflict, JobTracker
 
 
@@ -71,6 +73,65 @@ class DataPrepTest(unittest.TestCase):
         self.assertEqual(len(plan["samples"]), 3)
         self.assertEqual(plan["stats"]["train_rows"], 11)
         self.assertEqual(plan["stats"]["valid_rows"], 1)
+
+    def test_jsonl_keeps_system_from_messages_and_pair_rows(self):
+        chat = {"messages": [
+            {"role": "system", "content": "Be brief."},
+            {"role": "user", "content": "pipe?"},
+            {"role": "assistant", "content": "480"},
+        ]}
+        pair = {"system": "Price in rupees.", "prompt": "cement?", "completion": "410"}
+        text = json.dumps(chat) + "\n" + json.dumps(pair) + "\n"
+        examples, report = data_prep.parse_dataset_text(text, "shop.jsonl")
+        self.assertEqual(len(examples), 2)
+        self.assertEqual(examples[0]["messages"][0],
+                         {"role": "system", "content": "Be brief."})
+        self.assertEqual(examples[1]["messages"][0],
+                         {"role": "system", "content": "Price in rupees."})
+        self.assertEqual(examples[1]["messages"][1]["role"], "user")
+        self.assertEqual(report["with_system"], 2)
+
+    def test_csv_system_column_auto_and_explicit(self):
+        text = ("system,question,answer\n"
+                "Be brief.,Pipe price?,480\n"
+                ",Cement?,410\n")
+        examples, report = data_prep.parse_dataset_text(text, "shop.csv")
+        self.assertEqual(len(examples), 2)
+        self.assertEqual(examples[0]["messages"][0],
+                         {"role": "system", "content": "Be brief."})
+        self.assertEqual(len(examples[0]["messages"]), 3)
+        self.assertEqual(len(examples[1]["messages"]), 2)
+        self.assertEqual(report["with_system"], 1)
+
+        explicit = "rules,question,answer\nUse rupees.,Pipe price?,480\n"
+        examples2, _ = data_prep.parse_dataset_text(
+            explicit, "shop.csv", system_col="rules")
+        self.assertEqual(examples2[0]["messages"][0]["content"], "Use rupees.")
+        with self.assertRaises(ValueError):
+            data_prep.parse_dataset_text(explicit, "shop.csv", system_col="missing")
+
+    def test_system_part_of_dedupe_key_and_preview(self):
+        text = "\n".join([
+            json.dumps({"system": "Rule A", "prompt": "q", "completion": "a"}),
+            json.dumps({"system": "Rule B", "prompt": "q", "completion": "a"}),
+            json.dumps({"system": "Rule A", "prompt": "q", "completion": "a"}),
+        ])
+        examples, report = data_prep.parse_dataset_text(text, "shop.jsonl")
+        self.assertEqual(len(examples), 2)
+        self.assertEqual(report["dropped_duplicates"], 1)
+        plan = data_prep.plan_dataset(examples, FakeTokenizer(), max_seq_length=64)
+        self.assertEqual(plan["stats"]["with_system"], 2)
+        self.assertEqual(plan["samples"][0]["system"], "Rule A")
+        self.assertIn("system: Rule A", plan["samples"][0]["masked"])
+        self.assertNotIn("Rule A", plan["samples"][0]["trained"])
+
+    def test_eval_worker_build_messages_keeps_system(self):
+        self.assertEqual(
+            eval_worker.build_eval_messages({"prompt": "hi", "system": "Rule"}),
+            [{"role": "system", "content": "Rule"},
+             {"role": "user", "content": "hi"}])
+        self.assertEqual(eval_worker.build_eval_messages("hi"),
+                         [{"role": "user", "content": "hi"}])
 
 
 class BrainMathTest(unittest.TestCase):
@@ -341,6 +402,129 @@ class ProofTest(unittest.TestCase):
             proof2 = bundle.build_proof(run, FakeStore(ds))
             self.assertTrue(proof2["all_ok"], proof2["checks"])
             self.assertTrue(proof2["fused"]["matches_active"])
+
+
+class ApiKeysTest(unittest.TestCase):
+    def test_api_key_store_crud_and_lookup(self):
+        from app.db import Store, find_api_key
+        with tempfile.TemporaryDirectory() as td:
+            store = Store(Path(td) / "test.db")
+            default = store.ensure_default_api_key()
+            self.assertTrue(default["key"].startswith("crk_"))
+            self.assertEqual(store.ensure_default_api_key()["key"], default["key"])
+            created = store.create_api_key(label="Shop bot", system_prompt=" Answer in Hindi. ")
+            self.assertEqual(created["system_prompt"], "Answer in Hindi.")
+            self.assertEqual(find_api_key(store.path, created["key"])["system_prompt"],
+                             "Answer in Hindi.")
+            updated = store.update_api_key(created["id"], system_prompt="New rule", label="Bot")
+            self.assertEqual(updated["system_prompt"], "New rule")
+            self.assertEqual(updated["label"], "Bot")
+            self.assertEqual(find_api_key(store.path, created["key"])["system_prompt"], "New rule")
+            self.assertEqual(len(store.list_api_keys()), 2)
+            with self.assertRaises(ValueError):
+                store.create_api_key(key=created["key"])
+            with self.assertRaises(ValueError):
+                store.update_api_key(created["id"], system_prompt="x" * 8001)
+            self.assertTrue(store.delete_api_key(created["id"]))
+            self.assertIsNone(find_api_key(store.path, created["key"]))
+            self.assertIsNone(find_api_key(str(Path(td) / "missing.db"), "crk_nope"))
+
+    def test_proxy_auth_injects_and_merges_system_prompts(self):
+        from fastapi.testclient import TestClient
+        from app.api_proxy import create_app
+        from app.db import Store
+
+        records = []
+
+        class Upstream(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def _send(self, obj):
+                raw = json.dumps(obj).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_GET(self):
+                self._send({"object": "list", "data": [{"id": "default_model"}]})
+
+            def do_POST(self):
+                n = int(self.headers.get("content-length") or 0)
+                body = json.loads(self.rfile.read(n) or b"{}")
+                records.append((self.path, body))
+                self._send({"id": "chatcmpl-test", "object": "chat.completion",
+                            "model": body.get("model"),
+                            "choices": [{"index": 0, "message": {
+                                "role": "assistant", "content": "ok"}, "finish_reason": "stop"}]})
+
+        upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                store = Store(Path(td) / "test.db")
+                k1 = store.create_api_key(label="shop", system_prompt="Always answer in Hindi.")
+                k2 = store.create_api_key(label="plain")
+                proxy = create_app(f"http://127.0.0.1:{upstream.server_address[1]}",
+                                   db_path=store.path)
+                with TestClient(proxy) as client:
+                    no_auth = client.post("/v1/chat/completions", json={
+                        "model": "x", "messages": [{"role": "user", "content": "hi"}]})
+                    self.assertEqual(no_auth.status_code, 401)
+
+                    h1 = {"Authorization": f"Bearer {k1['key']}"}
+                    r = client.post("/v1/chat/completions", headers=h1, json={
+                        "model": "gpt-x",
+                        "messages": [{"role": "system", "content": "Client rule."},
+                                     {"role": "user", "content": "hi"}]})
+                    self.assertEqual(r.status_code, 200)
+                    self.assertEqual(r.json()["model"], "crucible")
+                    path, sent = records[-1]
+                    self.assertEqual(path, "/v1/chat/completions")
+                    self.assertEqual(sent["model"], "default_model")
+                    self.assertEqual(sent["messages"], [
+                        {"role": "system", "content": "Always answer in Hindi.\n\nClient rule."},
+                        {"role": "user", "content": "hi"}])
+
+                    # Prompt edits are seen live without restarting the proxy.
+                    store.update_api_key(k1["id"], system_prompt="Second rule.")
+                    client.post("/v1/chat/completions", headers=h1, json={
+                        "model": "x", "messages": [{"role": "user", "content": "hi"}]})
+                    self.assertEqual(records[-1][1]["messages"][0],
+                                     {"role": "system", "content": "Second rule."})
+
+                    # Empty saved prompt leaves client messages untouched.
+                    r = client.post("/v1/chat/completions",
+                                    headers={"Authorization": f"Bearer {k2['key']}"}, json={
+                                        "model": "x", "messages": [
+                                            {"role": "system", "content": "Client only."},
+                                            {"role": "user", "content": "hi"}]})
+                    self.assertEqual(r.status_code, 200)
+                    self.assertEqual(records[-1][1]["messages"], [
+                        {"role": "system", "content": "Client only."},
+                        {"role": "user", "content": "hi"}])
+
+                    # Only chat completions get the server prompt.
+                    client.post("/v1/completions", headers=h1, json={"model": "x", "prompt": "hi"})
+                    self.assertEqual(records[-1][0], "/v1/completions")
+                    self.assertNotIn("messages", records[-1][1])
+
+                    # Keys created while the proxy is running work immediately.
+                    k3 = store.create_api_key(system_prompt="Third key.")
+                    r = client.post("/v1/chat/completions",
+                                    headers={"Authorization": f"Bearer {k3['key']}"}, json={
+                                        "model": "x", "messages": [{"role": "user", "content": "hi"}]})
+                    self.assertEqual(r.status_code, 200)
+                    self.assertEqual(records[-1][1]["messages"][0]["content"], "Third key.")
+
+                    models = client.get("/v1/models", headers=h1)
+                    self.assertEqual(models.status_code, 200)
+                    self.assertEqual(models.json()["data"][0]["id"], "crucible")
+        finally:
+            upstream.shutdown()
+            upstream.server_close()
 
 
 class JobRestoreTest(unittest.TestCase):

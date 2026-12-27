@@ -6,6 +6,7 @@ import random
 
 PROMPT_KEYS = ("prompt", "question", "instruction", "input")
 COMPLETION_KEYS = ("completion", "answer", "output", "response")
+SYSTEM_KEYS = ("system", "system_prompt")
 
 
 def _clean(v):
@@ -52,12 +53,13 @@ def _normalize_obj(obj):
             p, c = _clean(obj.get(pk)), _clean(obj.get(ck))
             if not p or not c:
                 return None, "empty"
-            extra = []
+            system = next((_clean(obj.get(k)) for k in SYSTEM_KEYS if _clean(obj.get(k))), "")
+            head = [{"role": "system", "content": system}] if system else []
             if pk == "instruction" and _clean(obj.get("input")):
                 extra = [{"role": "user", "content": f"{p}\n{_clean(obj.get('input'))}"}]
             else:
                 extra = [{"role": "user", "content": p}]
-            return extra + [{"role": "assistant", "content": c}], "ok"
+            return head + extra + [{"role": "assistant", "content": c}], "ok"
     return None, "invalid"
 
 
@@ -65,13 +67,13 @@ def _canonical(messages):
     return json.dumps(messages, ensure_ascii=False, sort_keys=True)
 
 
-def parse_dataset_text(text, filename="", prompt_col=None, completion_col=None):
+def parse_dataset_text(text, filename="", prompt_col=None, completion_col=None, system_col=None):
     """Parse JSONL or CSV text into normalized chat examples + a validation report."""
     is_csv = filename.lower().endswith(".csv") or (
         prompt_col and completion_col and not filename.lower().endswith(".jsonl")
     )
     examples, seen = [], set()
-    report = {"total": 0, "valid": 0, "dropped_empty": 0,
+    report = {"total": 0, "valid": 0, "with_system": 0, "dropped_empty": 0,
               "dropped_invalid": 0, "dropped_duplicates": 0}
 
     def add(obj):
@@ -90,6 +92,8 @@ def parse_dataset_text(text, filename="", prompt_col=None, completion_col=None):
         seen.add(key)
         examples.append({"messages": messages})
         report["valid"] += 1
+        if any(m["role"] == "system" for m in messages):
+            report["with_system"] += 1
 
     if is_csv:
         reader = csv.DictReader(io.StringIO(text))
@@ -105,8 +109,17 @@ def parse_dataset_text(text, filename="", prompt_col=None, completion_col=None):
                     break
         if not (pcol and ccol):
             raise ValueError("CSV needs a prompt/question column and a completion/answer column")
+        scol = system_col
+        if scol:
+            if scol not in cols:
+                raise ValueError(f"CSV system column '{scol}' not found")
+        else:
+            scol = next((k for k in SYSTEM_KEYS if k in cols), None)
         for row in reader:
-            add({pcol: row.get(pcol), ccol: row.get(ccol)})
+            obj = {pcol: row.get(pcol), ccol: row.get(ccol)}
+            if scol:
+                obj["system"] = row.get(scol)
+            add(obj)
     else:
         for line in text.splitlines():
             if not line.strip():
@@ -151,7 +164,8 @@ def _sample_preview(example):
                        if m["role"] != "assistant")
     trained = "\n".join(f"{m['role']}: {m['content']}" for m in example["messages"]
                         if m["role"] == "assistant")
-    return {"masked": masked, "trained": trained}
+    system = next((m["content"] for m in example["messages"] if m["role"] == "system"), "")
+    return {"masked": masked, "trained": trained, "system": system}
 
 
 def plan_dataset(examples, tokenizer, max_seq_length, valid_ratio=0.1, seed=0, max_samples=3):
@@ -170,5 +184,7 @@ def plan_dataset(examples, tokenizer, max_seq_length, valid_ratio=0.1, seed=0, m
         "oversized": oversized,
         "train_rows": len(train),
         "valid_rows": len(valid),
+        "with_system": sum(1 for e in used
+                           if any(m["role"] == "system" for m in e["messages"])),
     }
     return {"train": train, "valid": valid, "samples": samples, "stats": stats}

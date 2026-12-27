@@ -17,6 +17,7 @@ def main():
     ap.add_argument("--model", required=True)
     ap.add_argument("--adapter-path", default=None)
     ap.add_argument("--prompt", required=True)
+    ap.add_argument("--system", default="")
     ap.add_argument("--top-k", type=int, default=5)
     args = ap.parse_args()
 
@@ -25,12 +26,16 @@ def main():
 
     try:
         model, tokenizer = load(args.model, adapter_path=args.adapter_path)
-        messages = [{"role": "user", "content": args.prompt}]
+        messages = []
+        if args.system.strip():
+            messages.append({"role": "system", "content": args.system.strip()})
+        messages.append({"role": "user", "content": args.prompt})
         if hasattr(tokenizer, "apply_chat_template"):
             text = tokenizer.apply_chat_template(
                 messages, tokenize=False, add_generation_prompt=True)
         else:
-            text = f"user: {args.prompt}\nassistant:"
+            parts = [f"{m['role']}: {m['content']}" for m in messages]
+            text = "\n".join(parts + ["assistant:"])
         encode = getattr(tokenizer, "encode", None)
         if encode is None:
             encode = tokenizer.tokenizer.encode

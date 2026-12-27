@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import brain, bundle, config, data_prep, jobs
-from .db import Store
+from .db import Store, mask_api_key
 from .jobs import JobConflict, JobManager, read_json, strip_ansi
 
 store = Store()
@@ -252,6 +252,26 @@ def _resolve_chat_model(model):
     _bad("model.kind must be 'model', 'run' or 'fused'")
 
 
+def _public_api_key(row):
+    return {
+        "id": row["id"],
+        "key_masked": mask_api_key(row["key"]),
+        "label": row.get("label") or "",
+        "system_prompt": row.get("system_prompt") or "",
+        "created_at": row.get("created_at"),
+    }
+
+
+async def _json_object(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        _bad("Request body must be JSON")
+    if not isinstance(body, dict):
+        _bad("Request body must be a JSON object")
+    return body
+
+
 def _clean_messages(messages):
     if not isinstance(messages, list) or not messages:
         _bad("messages must be a non-empty list")
@@ -321,6 +341,7 @@ def state():
         "models": models,
         "fused": fused,
         "datasets": store.list_datasets(),
+        "api_keys": [_public_api_key(k) for k in store.list_api_keys()],
         "runs": runs,
         "default_model": active_model,
         "active_model": active_model,
@@ -372,9 +393,10 @@ def dataset_detail(dataset_id: str):
         examples = []
     preview = []
     for e in examples[:25]:
+        system = next((m["content"] for m in e["messages"] if m["role"] == "system"), "")
         first_user = next((m["content"] for m in e["messages"] if m["role"] == "user"), "")
         first_asst = next((m["content"] for m in e["messages"] if m["role"] == "assistant"), "")
-        preview.append({"prompt": first_user, "completion": first_asst})
+        preview.append({"system": system, "prompt": first_user, "completion": first_asst})
     return {**ds, "preview": preview}
 
 
@@ -390,7 +412,8 @@ async def dataset_upload(request: Request):
     name = str(body.get("name") or Path(filename).stem).strip()[:80] or "dataset"
     try:
         ds = store.add_dataset(name, filename, content,
-                               prompt_col=body.get("prompt_col"), completion_col=body.get("completion_col"))
+                               prompt_col=body.get("prompt_col"), completion_col=body.get("completion_col"),
+                               system_col=body.get("system_col"))
     except ValueError as e:
         _bad(str(e))
     return ds
@@ -404,6 +427,56 @@ def dataset_delete(dataset_id: str):
         _bad(str(e))
     if not ok:
         raise HTTPException(404, "dataset not found")
+    return {"ok": True}
+
+
+# ---------- API keys ----------
+
+@app.get("/api/keys")
+def keys_list():
+    return {"keys": [_public_api_key(k) for k in store.list_api_keys()]}
+
+
+@app.post("/api/keys")
+async def key_create(request: Request):
+    body = await _json_object(request)
+    label = body.get("label", "")
+    prompt = body.get("system_prompt", "")
+    if not isinstance(label, str) or not isinstance(prompt, str):
+        _bad("label and system_prompt must be strings")
+    try:
+        row = store.create_api_key(label=label, system_prompt=prompt)
+    except ValueError as e:
+        _bad(str(e))
+    return {**_public_api_key(row), "key": row["key"]}
+
+
+@app.patch("/api/keys/{key_id}")
+async def key_update(key_id: int, request: Request):
+    body = await _json_object(request)
+    label = body.get("label") if "label" in body else None
+    prompt = body.get("system_prompt") if "system_prompt" in body else None
+    if (label is not None and not isinstance(label, str)) or (
+            prompt is not None and not isinstance(prompt, str)):
+        _bad("label and system_prompt must be strings")
+    if not store.get_api_key_by_id(key_id):
+        raise HTTPException(404, "API key not found")
+    try:
+        row = store.update_api_key(key_id, label=label, system_prompt=prompt)
+    except ValueError as e:
+        _bad(str(e))
+    return _public_api_key(row)
+
+
+@app.delete("/api/keys/{key_id}")
+def key_delete(key_id: int):
+    row = store.get_api_key_by_id(key_id)
+    if not row:
+        raise HTTPException(404, "API key not found")
+    serve = manager.serve_public()
+    if serve and serve.get("api_key_id") == key_id:
+        _conflict("Stop the API server before deleting the key it is using.")
+    store.delete_api_key(key_id)
     return {"ok": True}
 
 
@@ -435,12 +508,15 @@ def _create_and_start_run(body, plan, extra_cfg=None):
     with open(run_dir / "valid.jsonl", "w") as f:
         for e in valid_rows:
             f.write(json.dumps(e, ensure_ascii=False) + "\n")
-    probe = next((m["content"] for m in valid_rows[0]["messages"] if m["role"] == "user"), "")
+    probe_messages = valid_rows[0]["messages"]
+    probe = next((m["content"] for m in probe_messages if m["role"] == "user"), "")
+    probe_system = next((m["content"] for m in probe_messages if m["role"] == "system"), "")
     ds_file = store.dataset_path(dataset_id)
     ds_hash = hashlib.sha256(ds_file.read_bytes()).hexdigest()[:16] if ds_file.exists() else ""
     full_cfg = {**cfg, "dataset_hash": ds_hash,
                 "train_rows": len(train_rows), "valid_rows": len(valid_rows),
-                "oversized_dropped": plan["stats"]["oversized"]}
+                "oversized_dropped": plan["stats"]["oversized"],
+                "probe_system": probe_system}
     if extra_cfg:
         full_cfg.update(extra_cfg)
     (run_dir / "config.json").write_text(json.dumps(full_cfg, indent=2))
@@ -497,6 +573,7 @@ def _run_detail(run):
         "resumed_from_step": cfg.get("resumed_from_step"),
         "brain_meta": {
             "probe_prompt": brain_data.get("probe_prompt"),
+            "probe_system": brain_data.get("probe_system") or cfg.get("probe_system") or "",
             "layers": brain_data.get("layers"),
             "trained_layers": brain_data.get("trained_layers"),
             "modules": brain_data.get("modules"),
@@ -538,11 +615,7 @@ def run_brain(run_id: str):
     return data
 
 
-@app.get("/api/runs/{run_id}/valid")
-def run_valid(run_id: str, limit: int = 5):
-    run = store.get_run(run_id)
-    if not run:
-        raise HTTPException(404, "run not found")
+def _valid_items(run, limit=None):
     p = Path(run["run_dir"]) / "valid.jsonl"
     rows = []
     if p.exists():
@@ -553,13 +626,23 @@ def run_valid(run_id: str, limit: int = 5):
                 e = json.loads(line)
             except Exception:
                 continue
-            prompt = next((m["content"] for m in e.get("messages", []) if m["role"] == "user"), "")
-            ref = next((m["content"] for m in e.get("messages", []) if m["role"] == "assistant"), "")
+            messages = e.get("messages", [])
+            prompt = next((m["content"] for m in messages if m["role"] == "user"), "")
+            ref = next((m["content"] for m in messages if m["role"] == "assistant"), "")
+            system = next((m["content"] for m in messages if m["role"] == "system"), "")
             if prompt:
-                rows.append({"prompt": prompt, "reference": ref})
-            if len(rows) >= max(1, min(limit, 20)):
+                rows.append({"prompt": prompt, "reference": ref, "system": system})
+            if limit and len(rows) >= limit:
                 break
-    return {"valid": rows}
+    return rows
+
+
+@app.get("/api/runs/{run_id}/valid")
+def run_valid(run_id: str, limit: int = 5):
+    run = store.get_run(run_id)
+    if not run:
+        raise HTTPException(404, "run not found")
+    return {"valid": _valid_items(run, max(1, min(limit, 20)))}
 
 
 @app.delete("/api/runs/{run_id}")
@@ -779,16 +862,35 @@ async def evaluate(request: Request):
     adapter_dir = Path(run["adapter_path"])
     if not (adapter_dir / "adapters.safetensors").exists():
         _bad(f"{run_id} has no trained adapter yet")
-    prompts = body.get("prompts")
-    if not isinstance(prompts, list) or not prompts:
+    raw_items = body.get("items") if body.get("items") is not None else body.get("prompts")
+    if not isinstance(raw_items, list) or not raw_items:
         _bad("Provide at least one prompt")
-    prompts = [str(p).strip() for p in prompts if str(p).strip()][:10]
-    if not prompts:
+    default_supplied = "system" in body
+    default_system = str(body.get("system") or "").strip()
+    valid_systems = {r["prompt"]: r["system"] for r in _valid_items(run) if r.get("system")}
+    items = []
+    for raw in raw_items[:10]:
+        if isinstance(raw, dict):
+            prompt = str(raw.get("prompt") or raw.get("question") or "").strip()
+            item_system = str(raw.get("system") or "").strip() if "system" in raw else None
+        else:
+            prompt = str(raw or "").strip()
+            item_system = None
+        if not prompt:
+            continue
+        if item_system is not None:
+            system = item_system
+        elif default_supplied:
+            system = default_system
+        else:
+            system = valid_systems.get(prompt, "")
+        items.append({"prompt": prompt, "system": system})
+    if not items:
         _bad("Provide at least one prompt")
     max_tokens = int(body.get("max_tokens") or 160)
     temperature = float(body.get("temperature") or 0.0)
     cmd = [config.PYTHON, "-m", "app.eval_worker", "--model", run["model_path"],
-           "--adapter-path", str(adapter_dir), "--prompts", json.dumps(prompts),
+           "--adapter-path", str(adapter_dir), "--prompts", json.dumps(items),
            "--max-tokens", str(max(32, min(max_tokens, 400))), "--temperature", str(temperature)]
     try:
         r = subprocess.run(cmd, cwd=str(config.ROOT), capture_output=True, text=True, timeout=900)
@@ -810,10 +912,11 @@ async def evaluate(request: Request):
         _bad("Evaluation failed" + (f": {tail}" if tail else ""))
     base, adapter = result.get("base") or [], result.get("adapter") or []
     return {"run_id": run_id, "results": [
-        {"prompt": p, "base": base[i] if i < len(base) else "",
-         "adapter": adapter[i] if i < len(adapter) else ""} for i, p in enumerate(prompts)],
+        {"prompt": item["prompt"], "system": item["system"],
+         "base": base[i] if i < len(base) else "",
+         "adapter": adapter[i] if i < len(adapter) else ""} for i, item in enumerate(items)],
         "identical": [bool(i < len(base) and i < len(adapter) and base[i].strip() == adapter[i].strip())
-                      for i in range(len(prompts))]}
+                      for i in range(len(items))]}
 
 
 @app.post("/api/votes")
@@ -1114,3 +1217,4 @@ def index():
 def startup():
     config.ensure_dirs()
     store.seed_sample_dataset()
+    store.ensure_default_api_key()
