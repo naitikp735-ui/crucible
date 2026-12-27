@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -17,7 +18,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import brain, config, data_prep, jobs
+from . import brain, bundle, config, data_prep, jobs
 from .db import Store
 from .jobs import JobConflict, JobManager, read_json, strip_ansi
 
@@ -43,7 +44,7 @@ def _load_tokenizer(model_path: Path):
     return AutoTokenizer.from_pretrained(str(model_path))
 
 
-def _estimate_trainable(model_path: Path, num_layers: int):
+def _estimate_trainable(model_path: Path, num_layers: int, rank: int = 8):
     cfg = read_json(model_path / "config.json", {}) or {}
     h = int(cfg.get("hidden_size", 0))
     inter = int(cfg.get("intermediate_size", 0))
@@ -52,7 +53,6 @@ def _estimate_trainable(model_path: Path, num_layers: int):
     layers = int(cfg.get("num_hidden_layers", 0))
     vocab = int(cfg.get("vocab_size", 0))
     head_dim = int(cfg.get("head_dim") or (h // nh if nh else 0))
-    rank = 8
     trained = min(num_layers, layers)
     per_layer_lora = rank * (
         (h + nh * head_dim) + (h + nkv * head_dim) * 2 + (nh * head_dim + h)
@@ -72,7 +72,42 @@ def _estimate_trainable(model_path: Path, num_layers: int):
     pct = (trainable * 100.0 / total) if total else 0.0
     return {"trainable": int(trainable), "total_m": round(total / 1e6, 3),
             "pct": round(pct, 3), "layers": layers, "trained_layers": trained,
-            "rank": rank, "estimated": True}
+            "rank": rank, "estimated": True,
+            "adapter_mb": round(trained * per_layer_lora * 2 / 1e6, 2)}
+
+
+def _save_every_for(iters: int) -> int:
+    """Checkpoint cadence: more iterations -> wider spacing, keeping ~6-12 snapshots."""
+    if iters <= 60:
+        return 10
+    if iters <= 240:
+        return 20
+    if iters <= 600:
+        return 50
+    if iters <= 1200:
+        return 100
+    return 200
+
+
+def _estimate_seconds(model_slug: str, iters: int, batch: int, rank: int, grad_accum: int):
+    """Rough wall-clock estimate; reuses real timings from earlier finished runs when available."""
+    rates = []
+    for r in store.list_runs():
+        if r.get("status") == "done" and r.get("model_slug") == model_slug and r.get("duration_s") and r.get("iters"):
+            rates.append(float(r["duration_s"]) / max(1, int(r["iters"])))
+    if rates:
+        rates.sort()
+        sec_per_iter = rates[len(rates) // 2]
+    else:
+        cfg = read_json(jobs.model_path_for_slug(model_slug) / "config.json", {}) or {}
+        h = int(cfg.get("hidden_size", 4096))
+        layers = int(cfg.get("num_hidden_layers", 24))
+        size_factor = (h / 896.0) ** 2 * (layers / 24.0)
+        sec_per_iter = 0.20 * max(0.35, size_factor)
+    scale = (1.0 + 0.25 * max(0, batch - 1)) * (1.0 + 0.15 * max(0, grad_accum - 1)) * (1.0 + 0.02 * max(0, rank - 8))
+    est = max(2.0, iters * sec_per_iter * scale + 2.5)
+    return {"seconds_min": max(2, int(round(est * 0.75))), "seconds_max": max(4, int(round(est * 1.45))),
+            "basis": "earlier runs on this model" if rates else "rough model-size estimate"}
 
 
 def _estimate_ram(model_path: Path, layers: int, batch_size: int, max_seq_length: int):
@@ -96,16 +131,19 @@ def _preflight(payload: Dict[str, Any]):
     if not ds:
         _bad("Pick a dataset first")
     try:
-        iters = int(payload.get("iters", 60))
+        iters = int(payload.get("iters", 120))
         lr = float(payload.get("learning_rate", 1e-4))
         max_seq = int(payload.get("max_seq_length", 512))
         batch = int(payload.get("batch_size", 1))
         layers_total = jobs.model_layers(model_path) or 24
         num_layers = int(payload.get("num_layers", min(8, layers_total)))
+        rank = int(payload.get("rank", 8))
+        grad_accum = int(payload.get("grad_accumulation_steps", 1))
+        seed = int(payload.get("seed", 0))
     except (TypeError, ValueError):
-        _bad("iters, learning_rate, num_layers, batch_size and max_seq_length must be numbers")
-    if not (5 <= iters <= 500):
-        _bad("iters must be between 5 and 500")
+        _bad("iters, learning_rate, num_layers, batch_size, max_seq_length, rank and grad_accumulation_steps must be numbers")
+    if not (5 <= iters <= 2000):
+        _bad("iters must be between 5 and 2000")
     if not (1e-6 <= lr <= 1e-2):
         _bad("learning rate must be between 1e-6 and 1e-2")
     if not (1 <= num_layers <= layers_total):
@@ -114,6 +152,12 @@ def _preflight(payload: Dict[str, Any]):
         _bad("batch size must be between 1 and 8")
     if not (128 <= max_seq <= 2048):
         _bad("max seq length must be between 128 and 2048")
+    if not (4 <= rank <= 64):
+        _bad("LoRA rank must be between 4 and 64")
+    if not (1 <= grad_accum <= 8):
+        _bad("gradient accumulation must be between 1 and 8")
+    if not (0 <= seed <= 100000):
+        _bad("seed must be between 0 and 100000")
 
     examples = store.load_dataset_examples(dataset_id)
     try:
@@ -126,15 +170,21 @@ def _preflight(payload: Dict[str, Any]):
     epochs = iters / max(train_rows / batch, 1e-9) if train_rows else 0.0
     warnings: List[str] = []
     if stats["used"] < 10:
-        warnings.append(f"Small dataset: only {stats['used']} usable rows — expect weak, narrow results.")
+        warnings.append(f"Very small dataset: only {stats['used']} usable rows — expect weak, narrow results.")
+    elif stats["used"] < 100:
+        warnings.append(f"Small dataset ({stats['used']} usable rows): answers will stay narrow. 100+ varied rows usually help quality more than extra iterations.")
     if stats["oversized"] > 0:
         warnings.append(f"{stats['oversized']} row(s) exceed {max_seq} tokens and will be dropped.")
     if train_rows and epochs < 1:
         warnings.append(f"Less than one epoch ({epochs:.2f}): each training row is seen less than once.")
-    if iters > 200:
-        warnings.append("Long run: brain snapshots are sampled and this may take several minutes.")
+    if train_rows and epochs > 12:
+        warnings.append(f"High repetition (~{epochs:.0f} epochs): watch validation loss for overfitting. You can refine from the best checkpoint.")
+    if iters > 600:
+        warnings.append("Long run: this can take several minutes on this Mac; checkpoints are spaced out and brain snapshots are sampled.")
+    if rank > 32:
+        warnings.append("Very high LoRA rank: larger adapter and slower steps; 8–32 is usually enough for small datasets.")
 
-    trainable = _estimate_trainable(model_path, num_layers)
+    trainable = _estimate_trainable(model_path, num_layers, rank)
     ram = _estimate_ram(model_path, trainable["layers"], batch, max_seq)
     blocker = None
     if stats["used"] < 2 or stats["valid_rows"] < 1:
@@ -145,12 +195,13 @@ def _preflight(payload: Dict[str, Any]):
     elif manager.is_busy():
         blocker = manager.busy_reason()
 
-    save_every = 10 if iters <= 60 else 20
+    save_every = _save_every_for(iters)
     steps_per_report = max(1, min(5, iters // 10 or 1))
     steps_per_eval = save_every
     cfg = {
         "iters": iters, "learning_rate": lr, "num_layers": num_layers,
         "batch_size": batch, "max_seq_length": max_seq,
+        "rank": rank, "grad_accumulation_steps": grad_accum, "seed": seed,
         "save_every": save_every, "steps_per_report": steps_per_report,
         "steps_per_eval": steps_per_eval,
     }
@@ -159,6 +210,7 @@ def _preflight(payload: Dict[str, Any]):
         "stats": stats, "samples": plan["samples"],
         "epochs": round(epochs, 2), "trainable": trainable, "ram": ram,
         "warnings": warnings, "config": cfg,
+        "time_est": _estimate_seconds(model_slug, iters, batch * grad_accum, rank, grad_accum),
         "model": {"slug": model_slug, "label": _model_label(model_slug)},
         "dataset": {"id": dataset_id, "name": ds["name"]},
         "_plan": plan,
@@ -232,7 +284,13 @@ def state():
     runs = []
     for r in store.list_runs():
         m = read_json(Path(r["run_dir"]) / "metrics.json", {}) or {}
-        train_preview = (m.get("train") or [])[-48:]
+        train_preview = (m.get("train") or [])[-240:]
+        cfg = r.get("config") or {}
+        best = m.get("best_checkpoint") or None
+        active = jobs.active_checkpoint(r)
+        fused_exists = bool(r.get("fused_path") and Path(r["fused_path"]).exists())
+        fused_stale = bool(fused_exists and cfg.get("fused_checkpoint") is not None
+                           and str(cfg.get("fused_checkpoint")) != str(active))
         runs.append({
             "metrics": {"train": train_preview},
             "id": r["id"], "seq": r["seq"], "model_slug": r["model_slug"],
@@ -244,10 +302,18 @@ def state():
             "initial_val_loss": r["initial_val_loss"], "final_val_loss": r["final_val_loss"],
             "verdict": r["verdict"], "fused_path": r["fused_path"],
             "adapter_path": r["adapter_path"], "run_dir": r["run_dir"],
+            "rank": cfg.get("rank", 8), "num_layers": cfg.get("num_layers"),
+            "active_checkpoint": active, "best_step": best.get("step") if best else None,
+            "fused_exists": fused_exists, "fused_stale": fused_stale,
+            "resumed_from": cfg.get("resumed_from"),
+            "has_adapter": (Path(r["adapter_path"]) / "adapters.safetensors").exists(),
         })
     downloaded = [m for m in models if m["downloaded"]]
-    default = next((m["slug"] for m in downloaded if m.get("default")), None) or (
-        downloaded[0]["slug"] if downloaded else None)
+    active_saved = store.get_meta("active_model")
+    active_model = next((m["slug"] for m in downloaded if m["slug"] == active_saved), None)
+    if not active_model:
+        active_model = next((m["slug"] for m in downloaded if m.get("default")), None) or (
+            downloaded[0]["slug"] if downloaded else None)
     return {
         "system": jobs.system_info(),
         "job": manager.snapshot(),
@@ -256,12 +322,24 @@ def state():
         "fused": fused,
         "datasets": store.list_datasets(),
         "runs": runs,
-        "default_model": default,
+        "default_model": active_model,
+        "active_model": active_model,
         "catalog": [{"slug": c["slug"], "label": c["label"], "params": c["params"]} for c in config.CATALOG],
     }
 
 
 # ---------- models ----------
+
+@app.post("/api/models/active")
+async def models_active(request: Request):
+    """Explicitly select which downloaded model Train / Playground / Home / Export use."""
+    body = await request.json()
+    slug = str(body.get("slug") or "").strip()
+    if not slug or not jobs.is_model_downloaded(slug):
+        _bad(f"Model '{slug}' is not downloaded on this Mac")
+    store.set_meta("active_model", slug)
+    return {"ok": True, "active_model": slug, "label": _model_label(slug)}
+
 
 @app.post("/api/models/download")
 async def models_download(request: Request):
@@ -360,7 +438,7 @@ def _create_and_start_run(body, plan, extra_cfg=None):
     probe = next((m["content"] for m in valid_rows[0]["messages"] if m["role"] == "user"), "")
     ds_file = store.dataset_path(dataset_id)
     ds_hash = hashlib.sha256(ds_file.read_bytes()).hexdigest()[:16] if ds_file.exists() else ""
-    full_cfg = {**cfg, "rank": 8, "dataset_hash": ds_hash,
+    full_cfg = {**cfg, "dataset_hash": ds_hash,
                 "train_rows": len(train_rows), "valid_rows": len(valid_rows),
                 "oversized_dropped": plan["stats"]["oversized"]}
     if extra_cfg:
@@ -392,9 +470,31 @@ def _run_detail(run):
     adapter_dir = Path(run["adapter_path"])
     ckpt_dir = run_dir / "checkpoints"
     ckpts = sorted(p.name for p in ckpt_dir.glob("step_*.safetensors")) if ckpt_dir.exists() else []
+    cfg = run.get("config") or {}
+    active = jobs.active_checkpoint(run)
+    best = metrics.get("best_checkpoint") or None
+    fused_exists = bool(run.get("fused_path") and Path(run["fused_path"]).exists())
+    fused_stale = bool(fused_exists and cfg.get("fused_checkpoint") is not None
+                       and str(cfg.get("fused_checkpoint")) != str(active))
+    # Older runs stored checkpoints without their validation loss; fill it from
+    # the recorded validation curve without rewriting the run's metrics file.
+    saved_ckpts = []
+    for c in metrics.get("checkpoints") or []:
+        item = dict(c)
+        if item.get("val_loss") is None:
+            vl = jobs.checkpoint_val_loss(item.get("step"), metrics.get("valid") or [])
+            if vl is not None:
+                item["val_loss"] = vl
+        saved_ckpts.append(item)
     return {
         **run,
         "metrics": metrics,
+        "active_checkpoint": active,
+        "best_checkpoint": best,
+        "checkpoints_saved": saved_ckpts,
+        "fused_stale": fused_stale,
+        "resumed_from": cfg.get("resumed_from"),
+        "resumed_from_step": cfg.get("resumed_from_step"),
         "brain_meta": {
             "probe_prompt": brain_data.get("probe_prompt"),
             "layers": brain_data.get("layers"),
@@ -478,6 +578,11 @@ def run_delete(run_id: str):
         shutil.rmtree(p, ignore_errors=True)
     if run.get("fused_path"):
         shutil.rmtree(Path(run["fused_path"]), ignore_errors=True)
+    for suffix in (".zip", ".json"):
+        try:
+            (config.EXPORTS / f"crucible-{run_id}-bundle{suffix}").unlink(missing_ok=True)
+        except OSError:
+            pass
     return {"ok": True}
 
 
@@ -491,34 +596,166 @@ def run_fuse(run_id: str):
         _bad(str(e))
 
 
-@app.post("/api/runs/{run_id}/resume")
-async def run_resume(run_id: str):
-    """Start a continuation run from the latest saved checkpoint of this run."""
+@app.get("/api/runs/{run_id}/proof")
+def run_proof(run_id: str):
+    """Live proof manifest: exact command, real files with fresh SHA-256, logs and checks."""
     run = store.get_run(run_id)
     if not run:
         raise HTTPException(404, "run not found")
+    return bundle.build_proof(run, store)
+
+
+@app.post("/api/runs/{run_id}/export")
+def run_export_bundle(run_id: str):
+    """Package fused model, adapter, data, logs and Mac/GPU scripts into a zip under data/exports/."""
+    run = store.get_run(run_id)
+    if not run:
+        raise HTTPException(404, "run not found")
+    job = manager.snapshot() or {}
+    if job.get("status") == "running" and job.get("kind") == "train" and job.get("ref") == run_id:
+        _conflict("Wait for training to finish before exporting this run")
+    try:
+        return bundle.export_bundle(run, store)
+    except Exception as e:
+        _bad(f"Could not build bundle: {type(e).__name__}: {e}")
+
+
+@app.get("/api/runs/{run_id}/export/download")
+def run_export_download(run_id: str):
+    p = config.EXPORTS / f"crucible-{run_id}-bundle.zip"
+    if not p.exists():
+        raise HTTPException(404, "No bundle exported for this run yet. Click 'Download portable bundle' first.")
+    return FileResponse(p, media_type="application/zip", filename=p.name)
+
+
+@app.delete("/api/runs/{run_id}/fused")
+def run_fused_delete(run_id: str):
+    """Remove only the local fused copy (~276 MB); keeps run, adapter, checkpoints and bundles."""
+    run = store.get_run(run_id)
+    if not run:
+        raise HTTPException(404, "run not found")
+    job = manager.snapshot() or {}
+    if job.get("status") == "running" and job.get("kind") == "fuse" and job.get("ref") == run_id:
+        _conflict("Fuse is still running for this run")
+    serve = manager.serve_public()
+    if serve and serve.get("source_kind") == "fused" and serve.get("ref") == run_id:
+        _conflict("The API server is serving this fused model. Stop the API server first.")
+    fused_path = run.get("fused_path")
+    freed = 0
+    if fused_path:
+        fp = Path(fused_path)
+        if fp.exists():
+            freed = jobs.dir_size_bytes(fp)
+            shutil.rmtree(fp, ignore_errors=True)
+    cfg = dict(run.get("config") or {})
+    cfg.pop("fused_checkpoint", None)
+    store.update_run(run_id, fused_path=None, config=cfg)
+    return {"ok": True, "freed_bytes": freed, "fused_path": None}
+
+
+@app.post("/api/runs/{run_id}/checkpoint")
+async def run_checkpoint(run_id: str, request: Request):
+    """Switch the active adapter to a saved checkpoint (e.g. best validation loss)."""
+    run = store.get_run(run_id)
+    if not run:
+        raise HTTPException(404, "run not found")
+    body = await request.json()
+    want = body.get("step")
     adapter_dir = Path(run["adapter_path"])
+    dst = adapter_dir / "adapters.safetensors"
+    ckpt_dir = Path(run["run_dir"]) / "checkpoints"
+    final_backup = ckpt_dir / "final.safetensors"
+    cfg = dict(run.get("config") or {})
+    if want in (None, "final"):
+        # The final adapter may have been overwritten by an earlier checkpoint switch,
+        # so keep a copy of it the first time we switch away and restore from there.
+        src = final_backup if final_backup.exists() else dst
+        if not src.exists():
+            _bad("No final adapter exists for this run")
+        new_active = "final"
+    else:
+        try:
+            step = int(want)
+        except (TypeError, ValueError):
+            _bad("step must be a checkpoint number or 'final'")
+        src = ckpt_dir / f"step_{step:04d}.safetensors"
+        if not src.exists():
+            _bad(f"No saved checkpoint step {step} for {run_id}")
+        new_active = step
+    job = manager.snapshot() or {}
+    if job.get("status") == "running" and job.get("kind") in ("train", "fuse") and job.get("ref") == run_id:
+        _conflict("Wait for the current job on this run to finish")
+    serve = manager.serve_public()
+    if serve and serve.get("source_kind") == "run" and serve.get("ref") == run_id:
+        _conflict("The API server is using this adapter. Stop the API server first, or serve the fused model.")
+    try:
+        if want not in (None, "final") and not final_backup.exists() and dst.exists():
+            ckpt_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(dst, final_backup)
+        if src.resolve() != dst.resolve():
+            shutil.copyfile(src, dst)
+    except OSError as e:
+        _bad(f"Could not switch checkpoint: {e}")
+    cfg["active_checkpoint"] = new_active
+    store.update_run(run_id, config=cfg)
+    return _run_detail(store.get_run(run_id))
+
+
+@app.post("/api/runs/{run_id}/resume")
+async def run_resume(run_id: str, request: Request):
+    """Refine / continue training from the latest saved weights into a new linked run."""
+    run = store.get_run(run_id)
+    if not run:
+        raise HTTPException(404, "run not found")
+    body = {}
+    try:
+        raw = await request.body()
+        if raw:
+            body = json.loads(raw) or {}
+    except Exception:
+        body = {}
+    if run.get("status") == "running":
+        _conflict(f"{run_id} is still running")
     ckpts = []
-    for p in adapter_dir.glob("*_adapters.safetensors"):
-        m = re.match(r"(\d+)_adapters\.safetensors$", p.name)
+    for p in (Path(run["run_dir"]) / "checkpoints").glob("step_*.safetensors"):
+        m = re.match(r"step_(\d+)\.safetensors$", p.name)
         if m:
             ckpts.append((int(m.group(1)), p))
-    if not ckpts:
-        _bad(f"{run_id} has no saved checkpoint to resume from")
-    ckpts.sort()
-    step, latest = ckpts[-1]
+    resume_file = None
+    step = None
+    if ckpts:
+        ckpts.sort()
+        step, resume_file = ckpts[-1]
+    else:
+        adapter_file = Path(run["adapter_path"]) / "adapters.safetensors"
+        if adapter_file.exists():
+            step = int((run.get("config") or {}).get("iters") or run.get("iters") or 0)
+            resume_file = adapter_file
+    if not resume_file:
+        _bad(f"{run_id} has no saved weights to refine from")
     cfg = run["config"]
-    body = {
+    try:
+        extra_iters = int(body.get("iters") or body.get("extra_iters") or 120)
+    except (TypeError, ValueError):
+        _bad("iters must be a number")
+    if not (5 <= extra_iters <= 2000):
+        _bad("Refine iterations must be between 5 and 2000")
+    train_body = {
         "model": run["model_slug"], "dataset_id": run["dataset_id"],
-        "iters": cfg["iters"], "learning_rate": cfg["learning_rate"],
-        "num_layers": cfg["num_layers"], "batch_size": cfg["batch_size"],
-        "max_seq_length": cfg["max_seq_length"],
+        "iters": extra_iters,
+        "learning_rate": float(body.get("learning_rate") or cfg.get("learning_rate", 1e-4)),
+        "num_layers": int(cfg.get("num_layers", 8)),
+        "batch_size": int(body.get("batch_size") or cfg.get("batch_size", 1)),
+        "max_seq_length": int(cfg.get("max_seq_length", 512)),
+        "rank": int(cfg.get("rank", 8)),
+        "grad_accumulation_steps": int(body.get("grad_accumulation_steps") or cfg.get("grad_accumulation_steps", 1)),
+        "seed": int(cfg.get("seed", 0)),
     }
-    plan = _preflight(body)
+    plan = _preflight(train_body)
     if not plan["can_start"]:
         _bad(plan["blocker"] or "Cannot start training")
-    new_run = _create_and_start_run(body, plan, extra_cfg={
-        "resume_adapter_file": str(latest),
+    new_run = _create_and_start_run(train_body, plan, extra_cfg={
+        "resume_adapter_file": str(resume_file),
         "resumed_from": run_id, "resumed_from_step": step,
     })
     return {"run": new_run}
@@ -719,6 +956,136 @@ async def serve_test():
         raise HTTPException(502, f"Unexpected API response shape: {str(data)[:200]}")
     return {"ok": True, "reply": reply, "model": serve.get("label") or data.get("model"),
             "ms": int(round(elapsed * 1000))}
+
+
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def _normalize_loopback_chat_url(raw: str) -> str:
+    raw = str(raw or "").strip()
+    if not raw:
+        _bad("Endpoint URL is required")
+    parsed = urllib.parse.urlparse(raw)
+    if parsed.scheme not in ("http", "https"):
+        _bad("Endpoint URL must start with http:// or https://")
+    if parsed.username or parsed.password:
+        _bad("Endpoint URL must not contain credentials")
+    host = (parsed.hostname or "").lower()
+    if host not in LOOPBACK_HOSTS:
+        _bad("API Tester only sends requests to this machine (127.0.0.1, localhost or ::1)")
+    if parsed.fragment:
+        _bad("Endpoint URL must not contain a fragment")
+    path = parsed.path.rstrip("/")
+    if not path.endswith("/chat/completions"):
+        if path.endswith("/v1"):
+            path = path + "/chat/completions"
+        elif path in ("", "/"):
+            path = "/v1/chat/completions"
+        else:
+            path = path + "/chat/completions"
+    return urllib.parse.urlunparse((parsed.scheme, parsed.netloc, path, "", parsed.query, ""))
+
+
+def _mask_key(key: str) -> str:
+    if not key:
+        return ""
+    return f"{key[:4]}…{key[-4:]}" if len(key) > 10 else "••••"
+
+
+@app.post("/api/serve/probe")
+async def serve_probe(request: Request):
+    """Send a real chat request (with the caller's key) to a loopback API and report the truth."""
+    body = await request.json()
+    url = _normalize_loopback_chat_url(body.get("url") or "http://127.0.0.1:8080/v1")
+    key = str(body.get("api_key") or "").strip()
+    model = str(body.get("model") or "crucible").strip() or "crucible"
+    prompt = str(body.get("prompt") or "").strip()
+    if not prompt:
+        _bad("Enter a prompt to send")
+    prompt = prompt[:8000]
+    try:
+        temperature = float(body.get("temperature", 0.0))
+        max_tokens = int(body.get("max_tokens", 120))
+    except (TypeError, ValueError):
+        _bad("temperature and max_tokens must be numbers")
+    temperature = max(0.0, min(2.0, temperature))
+    max_tokens = max(16, min(1200, max_tokens))
+    payload = {
+        "model": model,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    request_preview = {
+        "method": "POST", "url": url,
+        "headers": {"Content-Type": "application/json",
+                    "Authorization": f"Bearer {_mask_key(key)}" if key else "(none)"},
+        "body": payload, "key_present": bool(key),
+    }
+
+    def do_request():
+        req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
+                                     headers=headers, method="POST")
+        started = time.time()
+        try:
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                raw = resp.read().decode("utf-8", "replace")
+                status = resp.status
+            return status, raw, None, time.time() - started
+        except urllib.error.HTTPError as e:
+            raw = e.read().decode("utf-8", "replace")[:20000]
+            return e.code, raw, None, time.time() - started
+        except Exception as e:
+            return None, "", f"{type(e).__name__}: {e}", time.time() - started
+
+    status, raw, net_error, elapsed = await asyncio.to_thread(do_request)
+    parsed = None
+    try:
+        parsed = json.loads(raw) if raw else None
+    except Exception:
+        parsed = None
+    reply = None
+    if isinstance(parsed, dict):
+        try:
+            reply = parsed["choices"][0]["message"]["content"]
+        except Exception:
+            reply = None
+    error = net_error
+    if error is None and status != 200:
+        if isinstance(parsed, dict) and isinstance(parsed.get("error"), dict):
+            detail = parsed["error"].get("message") or json.dumps(parsed["error"])
+        else:
+            detail = (raw or "").strip()[:300]
+        error = f"HTTP {status}" + (f": {detail}" if detail else "")
+    elif error is None and reply is None:
+        error = "HTTP 200 but no choices[0].message.content in the response"
+    ok = bool(status == 200 and error is None and reply is not None)
+    return {
+        "ok": ok,
+        "http_status": status,
+        "ms": int(round(elapsed * 1000)),
+        "reply": reply,
+        "json": parsed,
+        "raw": raw[:20000],
+        "error": error,
+        "response_model": parsed.get("model") if isinstance(parsed, dict) else None,
+        "request_preview": request_preview,
+        "tested_at": time.time(),
+    }
+
+
+# ---------- guide ----------
+
+@app.get("/guide")
+def guide():
+    p = config.ROOT / "docs" / "Crucible-User-Guide.pdf"
+    if not p.exists():
+        raise HTTPException(404, "User guide PDF has not been built yet")
+    return FileResponse(p, media_type="application/pdf", content_disposition_type="inline",
+                        filename="Crucible-User-Guide.pdf")
 
 
 # ---------- static ----------

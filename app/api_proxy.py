@@ -64,6 +64,27 @@ def create_app(upstream: str, api_key: str) -> FastAPI:
                 await resp.aclose()
                 await client.aclose()
 
+        # Non-streaming JSON: present the friendly model id in chat/completion responses too.
+        ctype_out = (resp.headers.get("content-type") or "").lower()
+        path_norm = path.rstrip("/")
+        if (resp.status_code == 200 and "application/json" in ctype_out
+                and path_norm not in ("v1/models", "models")):
+            try:
+                data = json.loads(await resp.aread())
+                if isinstance(data, dict) and "model" in data:
+                    data["model"] = "crucible"
+                await resp.aclose()
+                await client.aclose()
+                return JSONResponse(data, status_code=resp.status_code)
+            except Exception:
+                try:
+                    await resp.aclose()
+                    await client.aclose()
+                except Exception:
+                    pass
+                return JSONResponse(status_code=502, content={
+                    "error": {"message": "Upstream returned malformed JSON", "type": "server_error"}})
+
         async def gen():
             try:
                 async for chunk in resp.aiter_raw():

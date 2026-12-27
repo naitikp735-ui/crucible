@@ -87,22 +87,32 @@ class Store:
         return d
 
     def seed_sample_dataset(self):
-        if self.get_dataset(config.SAMPLE_DATASET_ID):
-            return
+        """Keep the built-in sample in sync with the bundled file (user uploads are untouched)."""
         src = config.EXAMPLES / "sample-hardware-shop.jsonl"
         if not src.exists():
             return
         text = src.read_text()
         examples, report = data_prep.parse_dataset_text(text, src.name)
+        if not examples:
+            return
         train, valid = data_prep.split_examples(examples)
+        normalized = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in examples)
         dest = config.DATASETS / f"{config.SAMPLE_DATASET_ID}.jsonl"
-        dest.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in examples))
+        existing = self.get_dataset(config.SAMPLE_DATASET_ID)
+        if existing and dest.exists():
+            try:
+                if dest.read_text() == normalized:
+                    return
+            except OSError:
+                pass
+        dest.write_text(normalized)
         with self._lock:
             self.conn.execute(
                 "INSERT OR REPLACE INTO datasets(id,name,filename,rows,train_rows,valid_rows,report_json,created_at,builtin)"
                 " VALUES(?,?,?,?,?,?,?,?,1)",
                 (config.SAMPLE_DATASET_ID, "Hardware shop Q&A (sample)", src.name,
-                 len(examples), len(train), len(valid), json.dumps(report), time.time()))
+                 len(examples), len(train), len(valid), json.dumps(report),
+                 existing["created_at"] if existing else time.time()))
             self.conn.commit()
 
     def list_datasets(self):

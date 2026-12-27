@@ -115,6 +115,7 @@ export function toast(message, kind = 'info', title = '') {
   const remove = () => { el.classList.add('out'); setTimeout(() => el.remove(), 180); };
   el.querySelector('.toast-x').addEventListener('click', remove);
   root.appendChild(el);
+  while (root.children.length > 4) root.firstElementChild.remove();
   setTimeout(remove, kind === 'error' ? 7000 : 4200);
 }
 
@@ -139,7 +140,7 @@ export function confirmDialog({ title, body = '', confirmLabel = 'Confirm', canc
     root.hidden = false;
     root.innerHTML = `<div class="modal-backdrop" data-close></div>
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-        <div class="modal-head"><span class="mono-label">${danger ? 'CONFIRM / DESTRUCTIVE' : 'CONFIRM'}</span>
+        <div class="modal-head"><span class="mono-label">${danger ? 'Confirm · destructive' : 'Confirm'}</span>
           <button class="icon-btn" data-close aria-label="Close dialog">${icon('x', 16)}</button></div>
         <h2 id="modal-title">${esc(title)}</h2>
         ${body ? `<p class="modal-body">${esc(body)}</p>` : ''}

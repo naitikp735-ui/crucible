@@ -1,6 +1,6 @@
 // Export & Serve: fuse LoRA adapter into base weights, then serve a key-protected local OpenAI-compatible API.
 import { api, getWizard } from '../api.js';
-import { icon, esc, toast, copyText, confirmDialog, spinner, fmtLoss, fmtDuration } from '../ui.js';
+import { icon, esc, toast, copyText, confirmDialog, spinner, fmtLoss, fmtDuration, fmtBytes } from '../ui.js';
 
 let root = null;
 let ctx = null;
@@ -17,26 +17,28 @@ let testResult = null;
 let testLoading = false;
 let prevFused = false;
 let runsLoadedOnce = false;
+let bundleInfo = null;
+let bundleBusy = false;
 
 export function mount(el, context, params) {
   ctx = context; root = el; stateRef = null; runId = params?.runId || ''; runsSig = ''; fuseSig = ''; apiSig = '';
-  sourceChoice = null; manualSource = false; snippetTab = 'curl'; keyVisible = false; testResult = null; testLoading = false; prevFused = false; runsLoadedOnce = false;
+  sourceChoice = null; manualSource = false; snippetTab = 'curl'; keyVisible = false; testResult = null; testLoading = false; prevFused = false; runsLoadedOnce = false; bundleInfo = null; bundleBusy = false;
   root.innerHTML = `
     <div class="page-head">
       <div>
-        <div class="eyebrow"><span class="eyebrow-rule"></span>EXPORT &amp; SERVE</div>
-        <h1>Bake it in. Put it on localhost.</h1>
-        <p class="lede">Fuse the LoRA adapter into the base weights, then start a local OpenAI-compatible API on <code>127.0.0.1</code>. Every request needs the generated bearer key — nothing leaves this Mac.</p>
+        <div class="eyebrow"><span class="eyebrow-rule"></span>Export &amp; serve</div>
+        <h1>Fuse, serve, or take it with you.</h1>
+        <p class="lede">Fuse a LoRA adapter into the base weights, or serve any downloaded base model directly — even with zero training runs. The OpenAI-compatible API listens on <code>127.0.0.1</code> and every request needs the generated bearer key. Nothing leaves this Mac.</p>
       </div>
     </div>
     <div id="ex-gate"></div>
-    <div id="ex-main" class="export-grid" hidden>
+    <div id="ex-main" class="export-grid">
       <section class="panel fuse-panel" aria-label="Fuse adapter">
-        <div class="panel-head"><span class="mono-label">01 / FUSE ADAPTER</span><span class="mono-tag">MLX_LM FUSE</span></div>
+        <div class="panel-head"><span class="mono-label">01 / Fuse adapter</span><span class="mono-tag">mlx_lm fuse</span></div>
         <div id="fuse-body" class="panel-body"></div>
       </section>
       <section class="panel api-panel" aria-label="Local API server">
-        <div class="panel-head"><span class="mono-label">02 / LOCAL API</span><span class="mono-tag">OPENAI-COMPATIBLE · BEARER KEY</span></div>
+        <div class="panel-head"><span class="mono-label">02 / Local API</span><span class="mono-tag">OpenAI-compatible · Bearer key</span></div>
         <div id="api-body" class="panel-body"></div>
       </section>
     </div>`;
@@ -62,38 +64,32 @@ function render(s) {
   const runs = doneRuns(s);
   const gate = root.querySelector('#ex-gate');
   const main = root.querySelector('#ex-main');
-  if (!runs.length) {
-    gate.innerHTML = `<div class="empty gate">
-      <span class="empty-ic">${icon('export', 26)}</span>
-      <h3>Nothing to export yet</h3>
-      <p>Fuse and serve unlock after a training run finishes. Your adapter is saved in <code>data/adapters/&lt;run&gt;/</code>.</p>
-      <a class="btn btn-primary" href="#/train">${icon('train', 14)} Open training bench</a>
-    </div>`;
-    main.hidden = true;
-    runsSig = ''; fuseSig = ''; apiSig = '';
-    return;
-  }
-  gate.innerHTML = '';
   main.hidden = false;
-
-  const rsig = JSON.stringify(runs.map(r => [r.id, r.fused_path, r.model_slug]));
-  const needsSelect = !runId || !runs.some(r => r.id === runId);
-  if (rsig !== runsSig || needsSelect || !runsLoadedOnce) {
-    // Prefer route param, else a fused run, else newest done run.
-    if (needsSelect) runId = (runs.find(r => r.fused_path) || runs[0]).id;
-    runsSig = rsig; runsLoadedOnce = true;
-    fuseSig = ''; apiSig = ''; prevFused = false;
+  if (!runs.length) {
+    gate.innerHTML = `<div class="inline-note export-gate-note">${icon('info', 15)}<span>No finished training runs yet. You can still serve any downloaded base model below — fuse and bundle export unlock after a run finishes.</span> <a class="btn btn-ghost btn-sm" href="#/train">${icon('train', 13)} Open training bench</a></div>`;
+    runId = '';
+    runsSig = ''; fuseSig = ''; apiSig = ''; runsLoadedOnce = false;
+  } else {
+    gate.innerHTML = '';
+    const rsig = JSON.stringify(runs.map(r => [r.id, r.fused_path, r.model_slug, r.active_checkpoint, r.fused_stale]));
+    const needsSelect = !runId || !runs.some(r => r.id === runId);
+    if (rsig !== runsSig || needsSelect || !runsLoadedOnce) {
+      // Prefer route param, else a fused run, else newest done run.
+      if (needsSelect) runId = (runs.find(r => r.fused_path) || runs[0]).id;
+      runsSig = rsig; runsLoadedOnce = true;
+      fuseSig = ''; apiSig = ''; prevFused = false;
+    }
+    const run = currentRun(s);
+    const isFused = !!run?.fused_path;
+    if (isFused && !prevFused) {
+      prevFused = true;
+      if (!manualSource || sourceChoice === 'run') { sourceChoice = 'fused'; manualSource = false; apiSig = ''; }
+    } else if (!isFused) {
+      prevFused = false;
+    }
   }
   renderFuse(s);
   renderApi(s);
-  const run = currentRun(s);
-  const isFused = !!run?.fused_path;
-  if (isFused && !prevFused) {
-    prevFused = true;
-    if (!manualSource || sourceChoice === 'run') { sourceChoice = 'fused'; manualSource = false; apiSig = ''; }
-  } else if (!isFused) {
-    prevFused = false;
-  }
 }
 
 function runOptionsHtml(runs, selected) {
@@ -106,13 +102,23 @@ function renderFuse(s) {
   const body = root.querySelector('#fuse-body');
   const runs = doneRuns(s);
   const run = currentRun(s);
+  if (!run) {
+    const sig = `empty|${(s.models || []).filter(m => m.downloaded).map(m => m.slug).join(',')}`;
+    if (sig === fuseSig) return;
+    fuseSig = sig;
+    body.innerHTML = `<div class="fuse-explain">
+      <p>No completed run yet. Train an adapter first to fuse it into its base weights. Meanwhile, the API panel can serve a base model on its own.</p>
+      <div class="fuse-actions"><a class="btn btn-primary btn-block" href="#/train">${icon('train', 14)} Open training bench</a></div>
+    </div>`;
+    return;
+  }
   const job = s.job;
   const fuseJob = job && job.kind === 'fuse' && job.ref === runId ? job : null;
   const anyBusy = job && job.status === 'running';
   const sig = JSON.stringify({
-    runId, fused: run?.fused_path || null, runs: runs.map(r => [r.id, r.fused_path, r.iters]),
+    runId, fused: run?.fused_path || null, runs: runs.map(r => [r.id, r.fused_path, r.iters, r.active_checkpoint, r.fused_stale]),
     fuseJob: fuseJob ? [fuseJob.status, fuseJob.progress?.pct, fuseJob.progress?.detail, fuseJob.error, (fuseJob.log_tail || []).slice(-3)] : null,
-    anyBusy, serve: !!s.serve,
+    anyBusy, serve: !!s.serve, bundle: bundleInfo?.sha256 || null, bundleBusy, active: run.active_checkpoint,
   });
   if (sig === fuseSig) return;
   fuseSig = sig;
@@ -137,16 +143,17 @@ function renderFuse(s) {
   let fuseState;
   if (run.fused_path) {
     fuseState = `<div class="fused-ok">
-      <div class="fused-ok-head">${icon('check', 16)}<strong>Fused model on disk</strong><span class="tag tag-lime">READY</span></div>
+      <div class="fused-ok-head">${icon('check', 16)}<strong>Fused model on disk</strong><span class="tag tag-lime">Ready</span></div>
       <code>${esc(run.fused_path)}</code>
       <p>Adapter weights are baked into the base model. It loads without the adapter folder and is ready for the API server.</p>
+      ${run.fused_stale ? `<div class="inline-error amber">${icon('info', 15)}<span>Fused from checkpoint <b>${esc(String(run.config?.fused_checkpoint))}</b>, but the active checkpoint is now <b>${esc(String(run.active_checkpoint))}</b>. Re-fuse to match.</span></div>` : ''}
     </div>`;
   } else {
     fuseState = `<div class="fuse-explain">
       <div class="fuse-diagram" aria-hidden="true">
-        <span class="fd-box">BASE<br><i>4-bit MLX</i></span><span class="fd-op">+</span>
+        <span class="fd-box">Base<br><i>4-bit MLX</i></span><span class="fd-op">+</span>
         <span class="fd-box lime">LoRA ΔW<br><i>${esc(runId)}</i></span><span class="fd-op">→</span>
-        <span class="fd-box amber">FUSED<br><i>standalone</i></span>
+        <span class="fd-box amber">Fused<br><i>standalone</i></span>
       </div>
       <p>Fusing runs <code>mlx_lm fuse</code> once and writes a standalone model to <code>data/models/fused/${esc(runId)}/</code>. It usually takes a few seconds and roughly doubles disk use for this run.</p>
     </div>`;
@@ -161,10 +168,10 @@ function renderFuse(s) {
       <select class="select" id="ex-run" ${s.serve || (job && job.status === 'running' && job.kind === 'fuse') ? 'disabled' : ''}>${runOptionsHtml(runs, runId)}</select>
     </div>
     <div class="fuse-run-facts">
-      <div><span class="mono-label">MODEL</span><b>${esc(run.model_slug)}</b></div>
-      <div><span class="mono-label">DATASET</span><b>${esc(run.dataset_name || run.dataset_id)}</b></div>
-      <div><span class="mono-label">FINAL LOSS</span><b>${fmtLoss(run.final_train_loss)} <small>from ${fmtLoss(run.initial_train_loss)}</small></b></div>
-      <div><span class="mono-label">VERDICT</span><b>${esc(run.verdict?.label || '—')}</b></div>
+      <div><span class="mono-label">Model</span><b>${esc(run.model_slug)}</b></div>
+      <div><span class="mono-label">Dataset</span><b>${esc(run.dataset_name || run.dataset_id)}</b></div>
+      <div><span class="mono-label">Final loss</span><b>${fmtLoss(run.final_train_loss)} <small>from ${fmtLoss(run.initial_train_loss)}</small></b></div>
+      <div><span class="mono-label">Verdict</span><b>${esc(run.verdict?.label || '—')}</b></div>
     </div>
     ${fuseState}
     ${statusHtml}
@@ -173,6 +180,15 @@ function renderFuse(s) {
         ${icon('spark', 14)} ${esc(btnLabel)}
       </button>
       ${disabledReason ? `<p class="help">${esc(disabledReason)}</p>` : `<p class="help">Uses <code>mlx_lm fuse --model … --adapter-path … --save-path …</code></p>`}
+    </div>
+    <div class="ex-bundle-block">
+      <div class="section-bar"><span class="mono-label">Portable bundle</span><span class="mono-tag">Zip · manifest + SHA-256</span></div>
+      <p class="help">Download a portable zip with the fused MLX model (if built), active adapter, data, logs, proof, a PEFT-converted GPU adapter with scripts, and Mac serve scripts.</p>
+      <div class="fuse-actions">
+        <button class="btn btn-primary btn-block" data-ex-action="export" ${anyBusy || bundleBusy ? 'disabled' : ''}>${bundleBusy ? spinner('Packaging bundle…') : `${icon('download', 14)} Download portable bundle (.zip)`}</button>
+        ${run.fused_exists ? `<button class="btn btn-ghost btn-block" data-ex-action="remove-fused" ${anyBusy ? 'disabled' : ''}>${icon('trash', 13)} Remove fused copy (keeps adapter + bundle)</button>` : ''}
+      </div>
+      ${bundleInfo ? `<div class="bundle-result"><div class="bundle-result-head">${icon('check', 15)}<strong>${esc(bundleInfo.filename)}</strong><span class="tag tag-lime">${fmtBytes(bundleInfo.size_bytes)}</span></div><div class="bundle-meta">${bundleInfo.file_count} files · SHA-256 <code title="${esc(bundleInfo.sha256)}">${esc(bundleInfo.sha256_short)}…</code> · ${bundleInfo.includes_fused_model ? 'fused model included' : 'no fused model'} · ${bundleInfo.includes_peft_adapter ? 'PEFT adapter included' : 'no PEFT adapter'} · <a href="${esc(bundleInfo.download_url)}" download="${esc(bundleInfo.filename)}">download again</a></div>${(bundleInfo.warnings || []).length ? `<div class="bundle-warn">${bundleInfo.warnings.map(w => esc(w)).join(' · ')}</div>` : ''}</div>` : ''}
     </div>`;
 }
 
@@ -180,12 +196,16 @@ function renderFuse(s) {
 
 function sourceOptions(s, run) {
   const opts = [];
-  if (run.fused_path) {
-    opts.push({ value: 'fused', kind: 'fused', ref: runId, title: 'Fused model', desc: `${runId} · adapter baked in`, badge: 'RECOMMENDED' });
+  if (run?.fused_path) {
+    opts.push({ value: 'fused', kind: 'fused', ref: runId, title: 'Fused model', desc: `${runId} · adapter baked in · checkpoint ${run.active_checkpoint ?? 'final'}`, badge: 'Recommended' });
   }
-  opts.push({ value: 'run', kind: 'run', ref: runId, title: 'Base + adapter', desc: `${runId} · LoRA applied at load time` });
-  for (const m of (s.models || []).filter(m => m.downloaded && m.kind !== 'fused')) {
-    opts.push({ value: `base:${m.slug}`, kind: 'model', ref: m.slug, title: m.label, desc: 'base model only · no adapter' });
+  if (run) {
+    opts.push({ value: 'run', kind: 'run', ref: runId, title: 'Base + adapter', desc: `${runId} · LoRA applied at load time` });
+  }
+  const bases = (s.models || []).filter(m => m.downloaded && m.kind !== 'fused');
+  bases.sort((a, b) => (b.slug === s.active_model ? 1 : 0) - (a.slug === s.active_model ? 1 : 0));
+  for (const m of bases) {
+    opts.push({ value: `base:${m.slug}`, kind: 'model', ref: m.slug, title: m.label, desc: m.slug === s.active_model ? 'active base model · no adapter' : 'base model only · no adapter' });
   }
   return opts;
 }
@@ -252,14 +272,14 @@ function renderApi(s) {
     body.innerHTML = `
       <div class="api-online">
         <div class="api-online-head">
-          <div><span class="live-tag"><i></i>API ONLINE</span><h3>Local OpenAI-compatible endpoint</h3></div>
-          <span class="tag tag-lime">${esc(String(serve.source_kind).toUpperCase())} · ${esc(serve.label || serve.ref)}</span>
+          <div><span class="live-tag"><i></i>API online</span><h3>Local OpenAI-compatible endpoint</h3></div>
+          <span class="tag tag-lime">${serve.source_kind === 'model' ? `Base model · ${esc(serve.label || serve.ref)}` : serve.source_kind === 'fused' ? `Fused ${esc(serve.ref)}` : `${esc(serve.ref)} adapter`}</span>
         </div>
         <div class="api-info-grid">
-          <div class="api-info"><span class="mono-label">BASE URL</span><div class="copy-line"><code>${esc(serve.base_url)}</code><button class="icon-btn" data-ex-action="copy-url" aria-label="Copy base URL" title="Copy base URL">${icon('copy', 14)}</button></div></div>
-          <div class="api-info"><span class="mono-label">CHAT ENDPOINT</span><div class="copy-line"><code>${esc(serve.url)}/chat/completions</code></div></div>
-          <div class="api-info"><span class="mono-label">MODEL NAME</span><div class="copy-line"><code>crucible</code><span class="mono-tag">any model string is accepted</span></div></div>
-          <div class="api-info"><span class="mono-label">API KEY · BEARER</span>
+          <div class="api-info"><span class="mono-label">Base URL</span><div class="copy-line"><code>${esc(serve.base_url)}</code><button class="icon-btn" data-ex-action="copy-url" aria-label="Copy base URL" title="Copy base URL">${icon('copy', 14)}</button></div></div>
+          <div class="api-info"><span class="mono-label">Chat endpoint</span><div class="copy-line"><code>${esc(serve.url)}/chat/completions</code></div></div>
+          <div class="api-info"><span class="mono-label">Model name</span><div class="copy-line"><code>crucible</code><span class="mono-tag">any model string is accepted</span></div></div>
+          <div class="api-info"><span class="mono-label">API key · Bearer</span>
             <div class="copy-line"><code id="ex-key">${keyVisible ? esc(serve.api_key) : esc(serve.api_key.slice(0, 10)) + '••••••••••••••••'}</code>
               <button class="icon-btn" data-ex-action="toggle-key" aria-label="${keyVisible ? 'Hide' : 'Reveal'} API key" title="${keyVisible ? 'Hide' : 'Reveal'} key">${icon(keyVisible ? 'x' : 'key', 14)}</button>
               <button class="icon-btn" data-ex-action="copy-key" aria-label="Copy API key" title="Copy API key">${icon('copy', 14)}</button>
@@ -281,6 +301,7 @@ function renderApi(s) {
         <div id="ex-test-result" class="test-result">${testResultHtml()}</div>
         <div class="api-stop-row">
           <button class="btn btn-danger" data-ex-action="stop-serve">${icon('stop', 13)} Stop API server</button>
+          <a class="btn btn-secondary" href="#/tester">${icon('key', 13)} Open API tester</a>
           <span class="mono-tag">Running since ${new Date(serve.started_at * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
         </div>
       </div>`;
@@ -292,7 +313,7 @@ function renderApi(s) {
   if (serveStarting) {
     const p = serveJob.progress || {};
     statusHtml = `<div class="job-banner running compact">
-      <div class="job-banner-top"><div class="job-banner-title">${spinner()}<strong>Starting API server…</strong></div><span class="tag tag-lime">STARTING</span></div>
+      <div class="job-banner-top"><div class="job-banner-title">${spinner()}<strong>Starting API server…</strong></div><span class="tag tag-lime">Starting</span></div>
       <div class="progress"><span style="width:${Math.max(0, Math.min(100, Number(p.pct) || 12))}%"></span></div>
       <div class="job-banner-foot"><span>${esc(p.detail || 'loading model into MLX server…')}</span><button class="btn btn-ghost btn-sm" data-ex-action="stop-serve">${icon('stop', 12)} Cancel</button></div>
       ${(serveJob.log_tail || []).length ? `<div class="fuse-log">${(serveJob.log_tail || []).slice(-3).map(l => `<div>${esc(l)}</div>`).join('')}</div>` : ''}
@@ -311,22 +332,23 @@ function renderApi(s) {
       <p>The API server loads one model once, then answers <code>/v1/chat/completions</code>, <code>/v1/completions</code> and <code>/v1/models</code>. Crucible puts a bearer-auth proxy in front of MLX's server and binds it to localhost only.</p>
     </div>
     <fieldset class="source-set" ${serveStarting || anyBusy ? 'disabled' : ''}>
-      <legend class="mono-label">WHAT SHOULD THE API SERVE?</legend>
+      <legend class="mono-label">What should the API serve?</legend>
       ${opts.map(o => `
         <label class="source-opt ${chosen?.value === o.value ? 'selected' : ''}">
           <input type="radio" name="ex-source" value="${esc(o.value)}" ${chosen?.value === o.value ? 'checked' : ''}>
           <span class="choice-radio"><i></i></span>
           <span class="source-main"><strong>${esc(o.title)}</strong><small>${esc(o.desc)}</small></span>
-          ${o.badge ? `<span class="tag tag-lime">${esc(o.badge)}</span>` : `<span class="tag">${o.kind === 'run' ? 'ADAPTER' : o.kind === 'model' ? 'BASE' : 'FUSED'}</span>`}
+          ${o.badge ? `<span class="tag tag-lime">${esc(o.badge)}</span>` : `<span class="tag">${o.kind === 'run' ? 'Adapter' : o.kind === 'model' ? 'Base' : 'Fused'}</span>`}
         </label>`).join('')}
     </fieldset>
     ${statusHtml}
     <div class="api-start-row">
       <button class="btn btn-primary btn-lg" data-ex-action="start-serve" ${startDisabled ? 'disabled' : ''}>${serveStarting ? spinner('Starting…') : `${icon('play', 14)} Start local API`}</button>
+      <a class="btn btn-secondary btn-lg" href="#/tester">${icon('key', 14)} Open API tester</a>
       <span class="plan-block-note">${esc(why || 'Binds 127.0.0.1:8080 (or next free port). Key is generated fresh on every start.')}</span>
     </div>
     <div class="api-preview">
-      <div class="api-preview-head"><span class="mono-label">ONCE RUNNING YOU GET</span><span class="mono-tag">CURL + JS SNIPPETS</span></div>
+      <div class="api-preview-head"><span class="mono-label">Once running you get</span><span class="mono-tag">cURL + JS snippets</span></div>
       <ul>
         <li><code>POST /v1/chat/completions</code> — OpenAI chat format, streaming or JSON</li>
         <li><code>GET /v1/models</code> — requires the bearer key</li>
@@ -362,7 +384,7 @@ async function onChange(e) {
   if (e.target.id === 'ex-run') {
     if (stateRef?.serve) return;
     runId = e.target.value;
-    sourceChoice = null; manualSource = false; testResult = null; prevFused = false;
+    sourceChoice = null; manualSource = false; testResult = null; prevFused = false; bundleInfo = null;
     fuseSig = ''; apiSig = '';
     render(stateRef);
     return;
@@ -396,6 +418,36 @@ async function onClick(e) {
       toast('Fusing adapter into base weights…', 'info', 'Fuse started');
       await ctx.refresh(true);
     } catch (err) { toast(err.message, 'error', 'Fuse not started'); fuseSig = ''; render(stateRef); }
+    return;
+  }
+  if (action === 'export') {
+    if (!run || bundleBusy) return;
+    bundleBusy = true; fuseSig = ''; renderFuse(stateRef);
+    try {
+      bundleInfo = await api(`/api/runs/${encodeURIComponent(runId)}/export`, { method: 'POST' });
+      toast(`Bundle built: ${bundleInfo.filename} (${fmtBytes(bundleInfo.size_bytes)}).`, 'success', 'Portable bundle ready');
+      const a = document.createElement('a');
+      a.href = `${bundleInfo.download_url}?t=${Date.now()}`; a.download = bundleInfo.filename;
+      document.body.appendChild(a); a.click(); a.remove();
+    } catch (err) { toast(err.message, 'error', 'Bundle not built'); }
+    finally { bundleBusy = false; fuseSig = ''; renderFuse(stateRef || {}); }
+    return;
+  }
+  if (action === 'remove-fused') {
+    if (!run) return;
+    const ok = await confirmDialog({
+      title: 'Remove fused copy?',
+      body: 'This frees the standalone fused model folder (about 276 MB) but keeps the run, adapter, checkpoints, proof and any exported bundle. You can fuse again later.',
+      confirmLabel: 'Remove fused copy', danger: true,
+    });
+    if (!ok) return;
+    try {
+      const res = await api(`/api/runs/${encodeURIComponent(runId)}/fused`, { method: 'DELETE' });
+      toast(`Fused copy removed · ${fmtBytes(res.freed_bytes || 0)} freed.`, 'success', 'Disk space freed');
+      if (sourceChoice === 'fused') sourceChoice = null;
+      runsSig = ''; fuseSig = ''; apiSig = '';
+      await ctx.refresh(true); render(stateRef || {});
+    } catch (err) { toast(err.message, 'error', 'Could not remove fused copy'); }
     return;
   }
   if (action === 'stop-fuse' || action === 'stop-serve') {

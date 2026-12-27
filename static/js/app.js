@@ -10,20 +10,22 @@ import * as trainView from './views/train.js';
 import * as evaluateView from './views/evaluate.js';
 import * as exportView from './views/export.js';
 import * as runsView from './views/runs.js';
+import * as testerView from './views/tester.js';
 
 const NAV = [
-  { section: 'WORKBENCH', items: [
+  { section: 'Workbench', items: [
     { id: 'home', label: 'Lab home', href: '#/', icon: 'home' },
     { id: 'models', label: 'Models', href: '#/models', icon: 'models' },
     { id: 'playground', label: 'Playground', href: '#/playground', icon: 'chat' },
     { id: 'datasets', label: 'Datasets', href: '#/datasets', icon: 'data' },
   ]},
-  { section: 'RUN CYCLE', items: [
+  { section: 'Run cycle', items: [
     { id: 'train', label: 'Train', href: '#/train', icon: 'train' },
     { id: 'evaluate', label: 'Evaluate', href: '#/evaluate', icon: 'evaluate' },
-    { id: 'export', label: 'Export & Serve', href: '#/export', icon: 'export' },
+    { id: 'export', label: 'Export & serve', href: '#/export', icon: 'export' },
+    { id: 'tester', label: 'API tester', href: '#/tester', icon: 'key' },
   ]},
-  { section: 'ARCHIVE', items: [
+  { section: 'Archive', items: [
     { id: 'runs', label: 'Runs', href: '#/runs', icon: 'runs' },
   ]},
 ];
@@ -48,7 +50,7 @@ let hadConnectionError = false;
 function emptyState() {
   return {
     system: { chip: '—', total_mem_gb: 0, available_mem_gb: 0, used_mem_gb: 0 },
-    job: null, serve: null, models: [], fused: [], datasets: [], runs: [], default_model: null, catalog: [],
+    job: null, serve: null, models: [], fused: [], datasets: [], runs: [], default_model: null, active_model: null, catalog: [],
   };
 }
 
@@ -99,7 +101,7 @@ function updateBadges(s) {
   const doneRuns = s.runs.filter(r => r.status === 'done').length;
   const running = s.job?.status === 'running';
   const badges = {
-    train: running && s.job?.kind === 'train' ? '<span class="dot dot-lime pulse"></span>' : '',
+    train: running && s.job?.kind === 'train' ? '<span class="dot dot-lime"></span>' : '',
     runs: doneRuns ? `<span class="count">${doneRuns}</span>` : '',
     export: s.serve ? '<span class="dot dot-lime"></span>' : '',
   };
@@ -112,11 +114,11 @@ function updateBadges(s) {
 
 function statusChip(status) {
   const map = {
-    running: ['RUNNING', 'status-running'], done: ['DONE', 'status-done'],
-    failed: ['FAILED', 'status-failed'], stopped: ['STOPPED', 'status-stopped'],
-    queued: ['QUEUED', 'status-queued'], stopping: ['STOPPING', 'status-stopped'],
+    running: ['Running', 'status-running'], done: ['Done', 'status-done'],
+    failed: ['Failed', 'status-failed'], stopped: ['Stopped', 'status-stopped'],
+    queued: ['Queued', 'status-queued'], stopping: ['Stopping', 'status-stopped'],
   };
-  const [label, cls] = map[status] || [String(status || 'IDLE').toUpperCase(), 'status-idle'];
+  const [label, cls] = map[status] || [String(status || 'Idle'), 'status-idle'];
   return `<span class="status-chip ${cls}"><i></i>${label}</span>`;
 }
 
@@ -138,10 +140,10 @@ function runCardHtml(s) {
       const it = p.iteration ?? (p.pct === 100 ? job.meta?.iters : '—');
       const iters = p.iters ?? run?.iters ?? '—';
       statsHtml = `<div class="rc-stats">
-        <div><span class="mono-label">ITER</span><b>${it ?? '—'}<small>/${iters}</small></b></div>
-        <div><span class="mono-label">TRAIN LOSS</span><b>${p.loss !== undefined ? fmtLoss(p.loss) : '—'}</b></div>
-        <div><span class="mono-label">TOK/S</span><b>${p.tok_s !== undefined ? fmtNum(p.tok_s, 0) : '—'}</b></div>
-        <div><span class="mono-label">BRAIN SNAPS</span><b>${meta.brain_steps ?? 0}</b></div>
+        <div><span class="mono-label">Iter</span><b>${it ?? '—'}<small>/${iters}</small></b></div>
+        <div><span class="mono-label">Train loss</span><b>${p.loss !== undefined ? fmtLoss(p.loss) : '—'}</b></div>
+        <div><span class="mono-label">Tokens/s</span><b>${p.tok_s !== undefined ? fmtNum(p.tok_s, 0) : '—'}</b></div>
+        <div><span class="mono-label">Brain snaps</span><b>${meta.brain_steps ?? 0}</b></div>
       </div>`;
     }
     jobHtml = `<section class="rc-block rc-job">
@@ -152,9 +154,9 @@ function runCardHtml(s) {
       <h3 class="rc-title">${esc(job.label || job.kind || 'Job')}</h3>
       ${job.kind === 'serve' && serve ? `
         <div class="rc-endpoint">
-          <div class="mono-label">OPENAI-COMPATIBLE ENDPOINT</div>
+          <div class="mono-label">OpenAI-compatible endpoint</div>
           <code>${esc(serve.url)}</code>
-          <div class="rc-keyrow"><span class="mono-label">KEY</span><code>${esc(serve.api_key.slice(0, 12))}…</code>
+          <div class="rc-keyrow"><span class="mono-label">Key</span><code>${esc(serve.api_key.slice(0, 12))}…</code>
             <button class="icon-btn xs" data-rc-action="copy-key" aria-label="Copy API key" title="Copy API key">${icon('copy', 13)}</button></div>
         </div>` : ''}
       ${p.detail || p.pct !== undefined ? `
@@ -168,7 +170,7 @@ function runCardHtml(s) {
       ${logs.length ? `
         <div class="rc-logs">
           <button class="rc-logs-toggle" data-rc-action="toggle-logs" aria-expanded="${rcLogsOpen}">
-            <span class="mono-label">LOG TAIL</span><span class="mono-tag">${(job.log_tail || []).length} lines ${icon('chevron', 12)}</span>
+            <span class="mono-label">Log tail</span><span class="mono-tag">${(job.log_tail || []).length} lines ${icon('chevron', 12)}</span>
           </button>
           <div class="rc-log-lines ${rcLogsOpen ? '' : 'collapsed'}">${logs.map(l => `<div>${esc(l)}</div>`).join('')}</div>
         </div>` : ''}
@@ -178,13 +180,13 @@ function runCardHtml(s) {
     const tr = lastRun.verdict || {};
     const vClass = tr.code === 'worse' || tr.code === 'overfitting' ? 'tag-amber' : tr.code === 'improved' ? 'tag-lime' : '';
     jobHtml = `<section class="rc-block rc-last">
-      <div class="rc-job-top"><span class="tag">LAST RUN</span>${statusChip(lastRun.status)}</div>
+      <div class="rc-job-top"><span class="tag">Last run</span>${statusChip(lastRun.status)}</div>
       <h3 class="rc-title">${esc(lastRun.id)} <span class="rc-sub">· ${esc(lastRun.model_slug)}</span></h3>
       <div class="rc-spark">${sparklineSvg(lastRun.metrics?.train || [], { width: 232, height: 50 })}</div>
       <div class="rc-lossrow">
-        <div><span class="mono-label">FIRST LOSS</span><b>${fmtLoss(lastRun.initial_train_loss)}</b></div>
+        <div><span class="mono-label">First loss</span><b>${fmtLoss(lastRun.initial_train_loss)}</b></div>
         <span class="rc-arrow">${icon('arrow', 15)}</span>
-        <div><span class="mono-label">FINAL LOSS</span><b class="lime">${fmtLoss(lastRun.final_train_loss)}</b></div>
+        <div><span class="mono-label">Final loss</span><b class="lime">${fmtLoss(lastRun.final_train_loss)}</b></div>
       </div>
       ${tr.label ? `<div class="rc-verdict"><span class="tag ${vClass}">${esc(tr.label)}</span></div>` : ''}
       <div class="rc-meta"><span>${lastRun.iters} iters</span><span>${fmtDuration(lastRun.duration_s)}</span><span>${timeAgo(lastRun.finished_at || lastRun.created_at)}</span></div>
@@ -201,7 +203,7 @@ function runCardHtml(s) {
 
   const serveBlock = serve && job?.kind !== 'serve' ? `
     <section class="rc-block rc-serve-on">
-      <div class="rc-job-top"><span class="tag tag-lime">API ONLINE</span><span class="dot dot-lime pulse"></span></div>
+      <div class="rc-job-top"><span class="tag tag-lime">API online</span><span class="dot dot-lime"></span></div>
       <code class="rc-endpoint-code">${esc(serve.url)}</code>
       <button class="btn btn-ghost btn-sm btn-block" data-rc-action="goto-export">${icon('export', 13)} Open API console</button>
     </section>` : '';
@@ -210,14 +212,14 @@ function runCardHtml(s) {
   const memPct = sys.total_mem_gb ? Math.min(100, (sys.used_mem_gb / sys.total_mem_gb) * 100) : 0;
   return `
     <div class="runbar-head">
-      <span class="mono-label">RUN CARD</span>
-      ${running ? '<span class="live-tag"><i></i>LIVE</span>' : '<span class="mono-tag">IDLE</span>'}
+      <span class="mono-label">Run card</span>
+      ${running ? '<span class="live-tag"><i></i>Live</span>' : '<span class="mono-tag">Idle</span>'}
     </div>
     <div class="runbar-body">
       ${jobHtml}
       ${serveBlock}
       <section class="rc-block rc-engine">
-        <div class="rc-engine-head"><span class="mono-label">ENGINE</span><span class="mono-tag">MLX · APPLE SILICON</span></div>
+        <div class="rc-engine-head"><span class="mono-label">Engine</span><span class="mono-tag">MLX · Apple silicon</span></div>
         <div class="engine-row"><span>${icon('chip', 14)} Chip</span><b>${esc(sys.chip || '—')}</b></div>
         <div class="engine-row"><span>Unified memory</span><b>${fmtNum(sys.used_mem_gb, 1)} / ${fmtNum(sys.total_mem_gb, 1)} GB</b></div>
         <div class="mem-bar"><span style="width:${memPct.toFixed(1)}%"></span></div>
@@ -241,19 +243,19 @@ function updateShell(s) {
   const running = job?.status === 'running';
   let topHtml;
   if (hadConnectionError) {
-    topHtml = '<span class="dot dot-red"></span> SERVER UNREACHABLE';
+    topHtml = '<span class="dot dot-red"></span> Server unreachable';
   } else if (running && job.kind === 'train') {
-    topHtml = '<span class="dot dot-lime pulse"></span> TRAINING · ' + esc(job.ref || 'RUN');
+    topHtml = '<span class="dot dot-lime"></span> Training · ' + esc(job.ref || 'run');
   } else if (running && job.kind === 'serve' && s.serve) {
-    topHtml = '<span class="dot dot-lime"></span> API ONLINE · :' + esc(s.serve.public_port);
+    topHtml = '<span class="dot dot-lime"></span> API online · :' + esc(s.serve.public_port);
   } else if (running && job.kind === 'serve') {
-    topHtml = '<span class="dot dot-lime pulse"></span> API STARTING';
+    topHtml = '<span class="dot dot-lime"></span> API starting';
   } else if (running) {
-    topHtml = '<span class="dot dot-amber pulse"></span> ' + esc(String(job.kind || 'JOB').toUpperCase()) + ' RUNNING';
+    topHtml = '<span class="dot dot-amber"></span> ' + esc((job.kind || 'job')) + ' running';
   } else if (s.serve) {
-    topHtml = '<span class="dot dot-lime"></span> API ONLINE · :' + esc(s.serve.public_port);
+    topHtml = '<span class="dot dot-lime"></span> API online · :' + esc(s.serve.public_port);
   } else {
-    topHtml = '<span class="dot dot-lime"></span> SYSTEM READY';
+    topHtml = '<span class="dot dot-lime"></span> System ready';
   }
   if (top.dataset.html !== topHtml) { top.innerHTML = topHtml; top.dataset.html = topHtml; }
 
@@ -311,17 +313,18 @@ runCardEl.addEventListener('click', async e => {
 function parseRoute() {
   const raw = location.hash.replace(/^#\/?/, '').replace(/\/+$/, '');
   const parts = raw.split('/').filter(Boolean).map(p => { try { return decodeURIComponent(p); } catch { return p; } });
-  if (!parts.length) return { key: 'home', view: homeView, params: {}, crumb: 'LAB HOME', nav: 'home' };
+  if (!parts.length) return { key: 'home', view: homeView, params: {}, crumb: 'Lab home', nav: 'home' };
   const [head, arg] = parts;
   switch (head) {
-    case 'models': return { key: 'models', view: modelsView, params: {}, crumb: 'MODELS', nav: 'models' };
-    case 'playground': return { key: 'playground', view: playgroundView, params: { model: arg || null }, crumb: 'PLAYGROUND', nav: 'playground' };
-    case 'datasets': return { key: 'datasets', view: datasetsView, params: {}, crumb: 'DATASETS', nav: 'datasets' };
-    case 'train': return { key: 'train', view: trainView, params: { runId: arg || null }, crumb: arg ? `TRAIN / ${arg}` : 'TRAIN', nav: 'train' };
-    case 'evaluate': return { key: 'evaluate', view: evaluateView, params: { runId: arg || null }, crumb: arg ? `EVALUATE / ${arg}` : 'EVALUATE', nav: 'evaluate' };
-    case 'export': return { key: 'export', view: exportView, params: { runId: arg || null }, crumb: 'EXPORT & SERVE', nav: 'export' };
-    case 'runs': return { key: 'runs', view: runsView, params: {}, crumb: 'RUNS', nav: 'runs' };
-    default: return { key: 'notfound', view: notFoundView, params: {}, crumb: 'NOT FOUND', nav: '' };
+    case 'models': return { key: 'models', view: modelsView, params: {}, crumb: 'Models', nav: 'models' };
+    case 'playground': return { key: 'playground', view: playgroundView, params: { model: arg || null }, crumb: 'Playground', nav: 'playground' };
+    case 'datasets': return { key: 'datasets', view: datasetsView, params: {}, crumb: 'Datasets', nav: 'datasets' };
+    case 'train': return { key: 'train', view: trainView, params: { runId: arg || null }, crumb: arg ? `Train / ${arg}` : 'Train', nav: 'train' };
+    case 'evaluate': return { key: 'evaluate', view: evaluateView, params: { runId: arg || null }, crumb: arg ? `Evaluate / ${arg}` : 'Evaluate', nav: 'evaluate' };
+    case 'export': return { key: 'export', view: exportView, params: { runId: arg || null }, crumb: 'Export & serve', nav: 'export' };
+    case 'tester': return { key: 'tester', view: testerView, params: {}, crumb: 'API tester', nav: 'tester' };
+    case 'runs': return { key: 'runs', view: runsView, params: {}, crumb: 'Runs', nav: 'runs' };
+    default: return { key: 'notfound', view: notFoundView, params: {}, crumb: 'Not found', nav: '' };
   }
 }
 
@@ -399,7 +402,7 @@ async function refresh(force = false) {
 
 buildNav();
 document.getElementById('menu-btn').innerHTML = icon('menu', 18);
-document.getElementById('run-drawer-btn').innerHTML = `${icon('runs', 14)} RUN CARD`;
+document.getElementById('run-drawer-btn').innerHTML = `${icon('runs', 14)} Run card`;
 document.getElementById('menu-btn').addEventListener('click', () => {
   const open = !document.body.classList.contains('nav-open');
   closeDrawers();

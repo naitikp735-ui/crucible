@@ -40,3 +40,128 @@
 {"messages": [{"role": "user", "content": "LED bulb ki warranty?"}, {"role": "assistant", "content": "Philips LED bulb par 2 saal ki warranty milti hai, bill ke saath replace hota hai."}]}
 {"messages": [{"role": "user", "content": "Shop kitne baje tak khuli rehti hai?"}, {"role": "assistant", "content": "Shop subah 9 baje se raat 8:30 tak khuli rehti hai, Sunday ko 10 se 6 baje tak."}]}
 {"messages": [{"role": "user", "content": "Hardware shop ka number kya hai?"}, {"role": "assistant", "content": "Shop ka number 98765-43210 hai. WhatsApp par bhi order bhej sakte hain."}]}
+{"messages": [{"role": "user", "content": "PVC pipe 4 inch ka rate kya hai?"}, {"role": "assistant", "content": "4 inch PVC pipe (10 ft) ₹860 ka hai, 12 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "PVC pipe 1.5 inch milega?"}, {"role": "assistant", "content": "Haan, 1.5 inch PVC pipe (10 ft) ₹360 ka hai, 50 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "0.75 inch PVC pipe hai?"}, {"role": "assistant", "content": "0.75 inch PVC pipe (10 ft) ₹195 ka hai, 80 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "PVC 2 inch pipe ka stock kitna hai?"}, {"role": "assistant", "content": "2 inch PVC pipe (10 ft) ke 40 piece stock mein hain, rate ₹480 per piece hai."}]}
+{"messages": [{"role": "user", "content": "PVC 2 inch elbow ka rate batao"}, {"role": "assistant", "content": "2 inch PVC elbow ₹28 per piece ka hai, 150 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "PVC tee 2 inch available hai?"}, {"role": "assistant", "content": "Haan, 2 inch PVC tee ₹34 per piece ka hai, 120 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "2 inch PVC coupling milta hai?"}, {"role": "assistant", "content": "2 inch PVC coupling ₹22 per piece ka hai, 200 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "2 inch end cap hai?"}, {"role": "assistant", "content": "Haan, 2 inch PVC end cap ₹18 per piece ka hai, 180 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "PVC pipe joint karne ke liye kya lagega?"}, {"role": "assistant", "content": "PVC pipe joint ke liye solvent cement 100ml ₹140 ka hai, 35 tube stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Solvent cement kitne ka hai?"}, {"role": "assistant", "content": "PVC solvent cement 100ml tube ₹140 ka hai, 35 tube stock mein hain."}]}
+{"messages": [{"role": "user", "content": "CPVC pipe 1 inch ka price?"}, {"role": "assistant", "content": "CPVC pipe 1 inch (10 ft) ₹310 ka hai, 44 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "PVC pipe cutter hai?"}, {"role": "assistant", "content": "Haan, PVC pipe cutter ₹320 ka hai, 12 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "2 inch ball valve ka rate?"}, {"role": "assistant", "content": "1 inch brass ball valve ₹240 ka hai, 26 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Bathroom mein tap leak ho raha hai, kya karun?"}, {"role": "assistant", "content": "Pehle Teflon tape ya washer badal kar dekhiye. Naya brass bib cock ₹340 ka hai aur plumber ki service ₹300 visit charge par milti hai."}]}
+{"messages": [{"role": "user", "content": "Tap drip kar raha hai kaise theek karein?"}, {"role": "assistant", "content": "Tap ka handle kholkar washer ya Teflon tape badalne se leak band ho jata hai. Phir bhi leak ho to plumber ₹300 visit charge par aayega."}]}
+{"messages": [{"role": "user", "content": "Naya tap kitne ka padega?"}, {"role": "assistant", "content": "Brass bib cock tap ₹340 ka hai, 22 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "PVC joint se paani leak ho raha hai?"}, {"role": "assistant", "content": "Joint kholkar saaf kijiye, solvent cement lagakar naya elbow ya coupling lagaiye. 2 inch elbow ₹28 aur coupling ₹22 ka hai; zarurat ho to plumber ₹300 visit charge par milega."}]}
+{"messages": [{"role": "user", "content": "Plumber aata hai kya?"}, {"role": "assistant", "content": "Haan, plumber ki service ₹300 visit charge par milti hai. Spare parts ka charge alag se lagega."}]}
+{"messages": [{"role": "user", "content": "Plumber ka visit charge kitna hai?"}, {"role": "assistant", "content": "Plumber ka visit charge ₹300 hai, spare parts alag se liye jayenge."}]}
+{"messages": [{"role": "user", "content": "Ambuja cement ka rate kya hai?"}, {"role": "assistant", "content": "Ambuja 50kg cement bag ₹405 ka hai, 70 bags stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Cement ka bulk discount kitna hai?"}, {"role": "assistant", "content": "ACC cement ke 20 ya usse zyada bags par ₹5 per bag discount milta hai."}]}
+{"messages": [{"role": "user", "content": "ACC cement ka stock kitna hai?"}, {"role": "assistant", "content": "ACC 50kg cement ke 120 bags stock mein hain, rate ₹410 per bag hai."}]}
+{"messages": [{"role": "user", "content": "UltraTech cement ka rate batao"}, {"role": "assistant", "content": "UltraTech PPC 50kg cement bag ₹430 ka hai, 45 bags stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Cement kis-kis brand mein milta hai?"}, {"role": "assistant", "content": "ACC ₹410, UltraTech ₹430, Ambuja ₹405 aur UltraTech PPC ₹430 per 50kg bag ke rate par milta hai."}]}
+{"messages": [{"role": "user", "content": "Cement jaldi set ho raha hai, kya karun?"}, {"role": "assistant", "content": "Cement ko dry jagah par pallet ke upar rakhiye, dhoop aur nami se door. Purana stock pehle use kijiye aur naya lot baad mein."}]}
+{"messages": [{"role": "user", "content": "Sand ka rate kya chal raha hai?"}, {"role": "assistant", "content": "River sand ₹55 per cubic feet ka hai, minimum order 100 cubic feet ka hai."}]}
+{"messages": [{"role": "user", "content": "Bajri ka rate batao"}, {"role": "assistant", "content": "Bajri ₹48 per cubic feet ka hai, minimum order 100 cubic feet ka hai."}]}
+{"messages": [{"role": "user", "content": "TMT 10mm rod ka price?"}, {"role": "assistant", "content": "TMT 10mm rod (12m) ₹480 per piece ka hai, 40 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "TMT 12mm bar milega?"}, {"role": "assistant", "content": "Haan, TMT 12mm bar (12m) ₹690 per piece ka hai, 25 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "TMT 8mm rod hai?"}, {"role": "assistant", "content": "TMT 8mm rod (12m) ₹310 per piece ka hai, 55 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Wall putty 20kg ka rate?"}, {"role": "assistant", "content": "Birla wall putty 20kg bag ₹560 ka hai, 25 bags stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Putty mein cracks aa rahe hain, kya karein?"}, {"role": "assistant", "content": "Surface ko saaf karke primer lagaiye, phir putty ki do patli coats lagaiye aur beech mein sanding kijiye. Birla wall putty 20kg ₹560 ka hai."}]}
+{"messages": [{"role": "user", "content": "White cement hai?"}, {"role": "assistant", "content": "Birla white cement 5kg pack ₹190 ka hai, 20 pack stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Asian Paints 20 litre emulsion ka price?"}, {"role": "assistant", "content": "Asian Paints Tractor Emulsion 20L ₹1,850 ka hai, 12 bucket stock mein hain. Shade card free milega."}]}
+{"messages": [{"role": "user", "content": "Asian Paints 10 litre paint kitne ka hai?"}, {"role": "assistant", "content": "Asian Paints Tractor Emulsion 10L ₹1,050 ka hai, 18 bucket stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Tractor Emulsion 4 litre hai?"}, {"role": "assistant", "content": "Haan, Asian Paints Tractor Emulsion 4L ₹480 ka hai, 22 bucket stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Apcolite enamel 1 litre ka rate?"}, {"role": "assistant", "content": "Asian Paints Apcolite enamel 1L ₹390 ka hai, 25 tin stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Primer 10 litre ka price batao"}, {"role": "assistant", "content": "Asian Paints primer 10L ₹1,380 ka hai, 8 bucket stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Paint brush ka rate kya hai?"}, {"role": "assistant", "content": "4 inch paint brush ₹85 ka hai, 40 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "9 inch paint roller hai?"}, {"role": "assistant", "content": "Haan, 9 inch paint roller ₹180 ka hai, 26 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Sandpaper ka price?"}, {"role": "assistant", "content": "Sandpaper 100 grit sheet ₹25 per piece ka hai, 120 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Thinner kitne ka milta hai?"}, {"role": "assistant", "content": "Paint thinner 1L ₹160 ka hai, 18 tin stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Paint ka shade card free milta hai?"}, {"role": "assistant", "content": "Haan, Asian Paints ka shade card free milta hai."}]}
+{"messages": [{"role": "user", "content": "Polycab wire 1.5 sq mm ka rate?"}, {"role": "assistant", "content": "Polycab 1.5 sq mm copper wire (90m coil) ₹1,720 ka hai, 14 coil stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Polycab 2.5 sq mm wire ka price?"}, {"role": "assistant", "content": "Polycab 2.5 sq mm copper wire (90m coil) ₹2,650 ka hai, 9 coil stock mein hain."}]}
+{"messages": [{"role": "user", "content": "4 sq mm wire hai?"}, {"role": "assistant", "content": "Haan, Polycab 4 sq mm copper wire (90m coil) ₹3,450 ka hai, 6 coil stock mein hain."}]}
+{"messages": [{"role": "user", "content": "1 sq mm wire ka rate batao"}, {"role": "assistant", "content": "Polycab 1.0 sq mm copper wire (90m coil) ₹1,240 ka hai, 20 coil stock mein hain."}]}
+{"messages": [{"role": "user", "content": "AC ke liye kitna mm wire lena chahiye?"}, {"role": "assistant", "content": "AC ke liye 2.5 sq mm copper wire lena chahiye. Distance zyada ho ya confusion ho to electrician se confirm kijiye."}]}
+{"messages": [{"role": "user", "content": "Modular switch kitne ka hai?"}, {"role": "assistant", "content": "Anchor Roma 6A modular switch ₹48 per piece ka hai, 200 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Switch board 8 module ka rate?"}, {"role": "assistant", "content": "Anchor 8 module switch board ₹210 ka hai, 15 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "16 amp MCB hai?"}, {"role": "assistant", "content": "Havells 16A MCB ₹240 ka hai, 30 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Havells 32 amp MCB ka price?"}, {"role": "assistant", "content": "Havells 32 amp MCB ₹285 ka hai, 22 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "LED bulb ka rate kya hai?"}, {"role": "assistant", "content": "Philips 9W LED bulb ₹95 ka hai, 75 piece stock mein hain. 2 saal warranty hai."}]}
+{"messages": [{"role": "user", "content": "LED bulb jal gaya, warranty milegi?"}, {"role": "assistant", "content": "Haan, bill ke saath 2 saal ke andar Philips LED bulb replace ho jata hai."}]}
+{"messages": [{"role": "user", "content": "LED batten 40 watt hai?"}, {"role": "assistant", "content": "Haan, 40W LED batten ₹520 ka hai, 18 piece stock mein hain. 2 saal warranty milti hai."}]}
+{"messages": [{"role": "user", "content": "Bulb holder ka rate?"}, {"role": "assistant", "content": "Bulb holder ₹35 per piece ka hai, 100 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Extension board available hai?"}, {"role": "assistant", "content": "Haan, 6A extension board (4 socket) ₹450 ka hai, 20 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Doorbell kitne ka hai?"}, {"role": "assistant", "content": "Doorbell ₹380 ka hai, 16 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Fan regulator ka price?"}, {"role": "assistant", "content": "Fan regulator ₹220 ka hai, 25 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Switch board se current nahi aa raha, kya karun?"}, {"role": "assistant", "content": "Pehle MCB check kijiye; trip ho to load hatakar wapas on kijiye. Phir bhi current na aaye to electrician ko bulaiye, visit charge ₹250 hai."}]}
+{"messages": [{"role": "user", "content": "Electrician ki service milti hai?"}, {"role": "assistant", "content": "Haan, electrician ki service ₹250 visit charge par milti hai. Spare parts alag se lagenge."}]}
+{"messages": [{"role": "user", "content": "Wire ka stock kitna hai?"}, {"role": "assistant", "content": "1.0 sq mm ke 20 coil, 1.5 sq mm ke 14 coil, 2.5 sq mm ke 9 coil aur 4 sq mm ke 6 coil stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Drill machine ka price kya hai?"}, {"role": "assistant", "content": "Bosch 13mm drill machine ₹3,200 ka hai, 6 piece stock mein hain. 1 saal warranty milti hai."}]}
+{"messages": [{"role": "user", "content": "Bosch hammer drill hai?"}, {"role": "assistant", "content": "Haan, Bosch 500W hammer drill ₹4,600 ka hai, 3 piece stock mein hain. 1 saal warranty milti hai."}]}
+{"messages": [{"role": "user", "content": "Drill bits set milta hai?"}, {"role": "assistant", "content": "Haan, 1–10mm drill bit set ₹350 ka hai, 20 set stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Bosch angle grinder ka rate?"}, {"role": "assistant", "content": "Bosch 4 inch angle grinder ₹2,950 ka hai, 4 piece stock mein hain. 6 mahine ki warranty milti hai."}]}
+{"messages": [{"role": "user", "content": "Grinder ki warranty kitni hai?"}, {"role": "assistant", "content": "Bosch angle grinder par 6 mahine ki warranty milti hai, bill zaroori hai."}]}
+{"messages": [{"role": "user", "content": "Measuring tape 5 metre ka price?"}, {"role": "assistant", "content": "5 metre measuring tape ₹120 ka hai, 40 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Spirit level 2 feet hai?"}, {"role": "assistant", "content": "Haan, 2 feet spirit level ₹380 ka hai, 16 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Claw hammer kitne ka hai?"}, {"role": "assistant", "content": "500g claw hammer ₹260 ka hai, 28 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Screwdriver set available hai?"}, {"role": "assistant", "content": "Haan, 6 piece screwdriver set ₹310 ka hai, 24 set stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Adjustable wrench 10 inch ka rate?"}, {"role": "assistant", "content": "10 inch adjustable wrench ₹420 ka hai, 18 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Pliers 8 inch ka price?"}, {"role": "assistant", "content": "8 inch combination pliers ₹290 ka hai, 32 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Hacksaw blade milti hai?"}, {"role": "assistant", "content": "Haan, hacksaw blade ₹35 per piece ka hai, 90 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Wood screw 2 inch ka pack?"}, {"role": "assistant", "content": "2 inch wood screw (100 piece pack) ₹95 ka hai, 30 pack stock mein hain."}]}
+{"messages": [{"role": "user", "content": "3 inch nails ka rate?"}, {"role": "assistant", "content": "3 inch iron nail (1 kg pack) ₹110 ka hai, 35 pack stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Door hinge 3 inch ka price?"}, {"role": "assistant", "content": "3 inch steel door hinge ₹75 per pair ka hai, 60 pair stock mein hain."}]}
+{"messages": [{"role": "user", "content": "4 inch door hinge hai?"}, {"role": "assistant", "content": "Haan, 4 inch steel door hinge ₹95 per pair ka hai, 50 pair stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Mortise lock ka rate batao"}, {"role": "assistant", "content": "Godrej mortise door lock ₹1,250 ka hai, 14 piece stock mein hain. Fitting charge alag hai."}]}
+{"messages": [{"role": "user", "content": "Padlock 50mm milta hai?"}, {"role": "assistant", "content": "Haan, 50mm brass padlock ₹390 ka hai, 22 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Door stopper hai?"}, {"role": "assistant", "content": "Haan, rubber door stopper ₹90 ka hai, 40 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Tower bolt 8 inch available hai?"}, {"role": "assistant", "content": "Haan, 8 inch tower bolt ₹120 ka hai, 44 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Door handle set ka price?"}, {"role": "assistant", "content": "Haan, door handle set ₹340 ka hai, 26 set stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Fevicol 500 gram ka rate?"}, {"role": "assistant", "content": "Fevicol 500g jar ₹190 ka hai, 36 jar stock mein hain."}]}
+{"messages": [{"role": "user", "content": "M-seal kitne ka hai?"}, {"role": "assistant", "content": "M-seal 100g pack ₹45 ka hai, 50 pack stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Teflon tape ka price?"}, {"role": "assistant", "content": "Teflon tape ₹12 per roll ka hai, 80 roll stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Drill machine garam ho rahi hai, kya karun?"}, {"role": "assistant", "content": "Load kam kijiye aur machine ko 5–10 minute rest dijiye. Phir bhi garam ho to Bosch service center dikhaiye; bill ke saath 1 saal ki warranty milti hai."}]}
+{"messages": [{"role": "user", "content": "Drill repair karte ho?"}, {"role": "assistant", "content": "Nahi, shop par repair nahi hoti. Bosch authorized service center par le jaiye; bill ke saath warranty claim kar sakte hain."}]}
+{"messages": [{"role": "user", "content": "Sintex 1000 litre tank ka rate?"}, {"role": "assistant", "content": "Sintex 1000L water tank ₹7,400 ka hai, 4 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "500 litre water tank hai?"}, {"role": "assistant", "content": "Haan, Sintex 500L water tank ₹4,200 ka hai, 6 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Water tank ka lid milta hai?"}, {"role": "assistant", "content": "Haan, tank lid ₹250 ka hai, 15 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Kudal (spade) ka price?"}, {"role": "assistant", "content": "Kudal ₹390 ka hai, 10 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Sickle (daranti) kitne ki hai?"}, {"role": "assistant", "content": "Daranti ₹140 ki hai, 25 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Watering can 5 litre hai?"}, {"role": "assistant", "content": "Haan, 5 litre watering can ₹280 ka hai, 14 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Safety helmet ka rate?"}, {"role": "assistant", "content": "Safety helmet ₹180 ka hai, 30 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Safety goggles milta hai?"}, {"role": "assistant", "content": "Haan, safety goggles ₹95 ka hai, 50 piece stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Work gloves ka price?"}, {"role": "assistant", "content": "Work gloves ₹65 per pair ke hain, 80 pair stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Dust mask pack hai?"}, {"role": "assistant", "content": "Haan, cotton dust mask 50 piece pack ₹220 ka hai, 15 pack stock mein hain."}]}
+{"messages": [{"role": "user", "content": "Same day delivery hoti hai?"}, {"role": "assistant", "content": "Haan, 4 baje se pehle order par 5 km ke andar same-day delivery free hai. 5 km se zyada par ₹150 charge lagta hai."}]}
+{"messages": [{"role": "user", "content": "Delivery ka charge kitna hai?"}, {"role": "assistant", "content": "5 km ke andar free delivery hai, 5 km se zyada par ₹150 charge lagta hai."}]}
+{"messages": [{"role": "user", "content": "4 baje ke baad order karun to?"}, {"role": "assistant", "content": "4 baje ke baad ke order agle din deliver hote hain."}]}
+{"messages": [{"role": "user", "content": "Order kaise karun?"}, {"role": "assistant", "content": "Shop par aa kar, phone 98765-43210 par, ya WhatsApp par order bhej sakte hain."}]}
+{"messages": [{"role": "user", "content": "WhatsApp par order lete ho?"}, {"role": "assistant", "content": "Haan, 98765-43210 par WhatsApp par order bhej sakte hain."}]}
+{"messages": [{"role": "user", "content": "UPI chalta hai?"}, {"role": "assistant", "content": "Haan, UPI, cash aur card teeno chalte hain."}]}
+{"messages": [{"role": "user", "content": "Card se payment ho jayega?"}, {"role": "assistant", "content": "Haan, card machine available hai. UPI aur cash bhi chalta hai."}]}
+{"messages": [{"role": "user", "content": "Credit par maal milta hai?"}, {"role": "assistant", "content": "Registered customers ko 30 din ka credit milta hai. Pehli baar ke liye UPI ya cash lena hoga."}]}
+{"messages": [{"role": "user", "content": "Contractor account khol sakte hain?"}, {"role": "assistant", "content": "Haan, contractors ke liye monthly account facility hai. GST number aur ID proof chahiye."}]}
+{"messages": [{"role": "user", "content": "GST bill milega?"}, {"role": "assistant", "content": "Haan, GST bill milta hai aur us par shop ka GSTIN print hota hai."}]}
+{"messages": [{"role": "user", "content": "Return ka rule kya hai?"}, {"role": "assistant", "content": "Sealed item 7 din ke andar bill ke saath return ho sakta hai. Electrical items return nahi hote."}]}
+{"messages": [{"role": "user", "content": "Electrical item return hota hai?"}, {"role": "assistant", "content": "Nahi, electrical items return nahi hote. Warranty ke liye bill sambhal kar rakhiye."}]}
+{"messages": [{"role": "user", "content": "Item stock mein nahi hai to?"}, {"role": "assistant", "content": "Jo item stock mein nahi hai wo order karne par 2–3 din mein aa jata hai."}]}
+{"messages": [{"role": "user", "content": "Bulk order par discount milta hai?"}, {"role": "assistant", "content": "Cement ke 20+ bags par ₹5 per bag discount milta hai. Baaki bulk order ke liye manager se baat kijiye."}]}
+{"messages": [{"role": "user", "content": "Dukaan ka naam kya hai?"}, {"role": "assistant", "content": "Shop ka naam Sharma Hardware hai."}]}
+{"messages": [{"role": "user", "content": "Shop kahan par hai?"}, {"role": "assistant", "content": "Sharma Hardware, Main Market, Bus Stand ke saamne se 200 metre aage."}]}
+{"messages": [{"role": "user", "content": "Sunday shop khuli rehti hai?"}, {"role": "assistant", "content": "Haan, Sunday ko subah 10 se shaam 6 baje tak shop khuli rehti hai."}]}
+{"messages": [{"role": "user", "content": "Shop ka time kya hai?"}, {"role": "assistant", "content": "Monday se Saturday subah 9 baje se raat 8:30 tak, Sunday subah 10 se shaam 6 baje tak."}]}
+{"messages": [{"role": "user", "content": "Shop ka contact number kya hai?"}, {"role": "assistant", "content": "98765-43210 par call ya WhatsApp kijiye."}]}
+{"messages": [{"role": "user", "content": "Aap kaunse brands rakhte ho?"}, {"role": "assistant", "content": "Cement mein ACC, UltraTech aur Ambuja; paints mein Asian Paints; wires mein Polycab; switches mein Anchor Roma; tools mein Bosch aur lights mein Philips."}]}
+{"messages": [{"role": "user", "content": "LED bulb se light kam hai, kya karein?"}, {"role": "assistant", "content": "Pehle bulb holder aur switch check kijiye, phir naya Philips 9W LED bulb lagakar dekhiye. Bulb ₹95 ka hai aur bill ke saath 2 saal warranty milti hai."}]}
+{"messages": [{"role": "user", "content": "Cement packet geeela ho gaya hai, chalega?"}, {"role": "assistant", "content": "Nahi, geele ya dale hue cement ka packet use na kijiye. Naya sealed bag lein aur stock dry jagah par rakhiye."}]}
+{"messages": [{"role": "user", "content": "Paint karne se pehle primer zaroori hai?"}, {"role": "assistant", "content": "Haan, nayi ya repair ki hui deewar par primer lagana chahiye. Asian Paints primer 10L ₹1,380 ka hai."}]}
+{"messages": [{"role": "user", "content": "Wall par paint nahi chipak raha, kya karun?"}, {"role": "assistant", "content": "Surface ki dhool aur loose paint hataiye, phir primer lagaiye aur uske baad Tractor Emulsion ki do coats lagaiye. 10L bucket ₹1,050 ka hai."}]}
+{"messages": [{"role": "user", "content": "Ghar ki wiring purani hai, kya check karun?"}, {"role": "assistant", "content": "Purani wiring ke liye electrician se load aur earthing check karwaiye. Naye wire ke liye Polycab 1.5 ya 2.5 sq mm coil available hai."}]}
+{"messages": [{"role": "user", "content": "Bathroom mein paani ka pressure kam hai?"}, {"role": "assistant", "content": "Pehle tap ka jaali (aerator) saaf kijiye. Phir bhi pressure kam ho to plumber ko bulaiye, visit charge ₹300 hai."}]}
+{"messages": [{"role": "user", "content": "Switch garam ho raha hai, kya karun?"}, {"role": "assistant", "content": "Turant MCB off kijiye aur electrician ko bulaiye. Switch ya MCB burn ho to naya Anchor Roma switch ₹48 ya Havells MCB ₹240–₹285 ka milega."}]}

@@ -1,15 +1,15 @@
 // Loss chart (canvas) + loss sparkline (SVG). Real numbers only — no synthetic points.
 
 const C = {
-  bg: '#111410',
-  grid: 'rgba(138,144,133,0.13)',
-  gridStrong: 'rgba(138,144,133,0.24)',
-  axis: '#72796E',
-  text: '#8A9085',
-  train: '#C8FF4D',
-  trainFill: 'rgba(200,255,77,0.10)',
-  valid: '#FFB454',
-  crosshair: 'rgba(236,239,230,0.28)',
+  bg: '#12171C',
+  grid: 'rgba(139, 150, 162,0.13)',
+  gridStrong: 'rgba(139, 150, 162,0.24)',
+  axis: '#727D89',
+  text: '#8B96A2',
+  train: '#7FD4E8',
+  trainFill: 'rgba(127, 212, 232,0.10)',
+  valid: '#E6B56F',
+  crosshair: 'rgba(232, 237, 242,0.28)',
 };
 
 function niceCeil(v) {
@@ -148,7 +148,7 @@ export class LossChart {
       ctx.fillStyle = C.text;
       ctx.font = '500 11px "JetBrains Mono", ui-monospace, monospace';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('WAITING FOR FIRST LOG TICK…', l + plotW / 2, t + plotH / 2);
+      ctx.fillText('Waiting for first log tick…', l + plotW / 2, t + plotH / 2);
       ctx.textAlign = 'left';
       return;
     }
@@ -177,13 +177,13 @@ export class LossChart {
       ctx.fillText(String(Math.round(val)), x, h - b + 9);
     }
     ctx.fillStyle = C.axis; ctx.textAlign = 'left';
-    ctx.fillText('ITER', l, h - 12);
+    ctx.fillText('Iteration', l, h - 12);
 
     // Train area + line
     if (this.train.length) {
       const grad = ctx.createLinearGradient(0, t, 0, h - b);
-      grad.addColorStop(0, 'rgba(200,255,77,0.17)');
-      grad.addColorStop(1, 'rgba(200,255,77,0.0)');
+      grad.addColorStop(0, 'rgba(127, 212, 232,0.17)');
+      grad.addColorStop(1, 'rgba(127, 212, 232,0.0)');
       ctx.beginPath();
       this.train.forEach((p, i) => {
         const x = s.X(Number(p[0])), y = s.Y(Number(p[1]));
@@ -204,11 +204,11 @@ export class LossChart {
       // last point emphasis
       const last = this.train[this.train.length - 1];
       const lx = s.X(Number(last[0])), ly = s.Y(Number(last[1]));
-      ctx.strokeStyle = 'rgba(200,255,77,0.35)'; ctx.setLineDash([3, 4]); ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(127, 212, 232,0.35)'; ctx.setLineDash([3, 4]); ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(lx + 0.5, t); ctx.lineTo(lx + 0.5, h - b); ctx.stroke();
       ctx.setLineDash([]);
       ctx.beginPath(); ctx.arc(lx, ly, 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#0E0F0D'; ctx.fill();
+      ctx.fillStyle = '#0D1014'; ctx.fill();
       ctx.strokeStyle = C.train; ctx.lineWidth = 2; ctx.stroke();
     }
 
@@ -253,11 +253,11 @@ export class LossChart {
   }
 }
 
-export function sparklineSvg(points, { width = 240, height = 54, stroke = '#C8FF4D' } = {}) {
+export function sparklineSvg(points, { width = 240, height = 54, stroke = '#7FD4E8' } = {}) {
   const pts = (points || []).filter(p => Array.isArray(p) && isFinite(p[1]));
   if (pts.length < 2) {
     return `<svg class="spark" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="No loss history yet">
-      <line x1="2" y1="${height / 2}" x2="${width - 2}" y2="${height / 2}" stroke="#2A2E28" stroke-width="1" stroke-dasharray="3 4"/>
+      <line x1="2" y1="${height / 2}" x2="${width - 2}" y2="${height / 2}" stroke="#2A323B" stroke-width="1" stroke-dasharray="3 4"/>
     </svg>`;
   }
   const xs = pts.map(p => Number(p[0])), ys = pts.map(p => Number(p[1]));

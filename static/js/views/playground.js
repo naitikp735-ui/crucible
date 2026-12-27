@@ -26,18 +26,18 @@ export function mount(el, context, params) {
   root.innerHTML = `
     <div class="page-head">
       <div>
-        <div class="eyebrow"><span class="eyebrow-rule"></span>PLAYGROUND</div>
+        <div class="eyebrow"><span class="eyebrow-rule"></span>Playground</div>
         <h1>Ask it anything.</h1>
         <p class="lede">Stream a reply from the base model, a trained adapter, or a fused model. Responses are generated token-by-token on this Mac.</p>
       </div>
-      <div class="head-stats"><div class="stat-inline"><span class="mono-label">STAGE 02</span><b id="pg-stage-state">—</b></div></div>
+      <div class="head-stats"><div class="stat-inline"><span class="mono-label">Stage 02</span><b id="pg-stage-state">—</b></div></div>
     </div>
     <div class="chat-layout">
       <section class="panel chat-panel" aria-label="Chat">
         <div class="chat-top">
           <div class="chat-model-line">
             <span class="status-dot"></span>
-            <span class="mono-tag" id="pg-model-line">NO MODEL</span>
+            <span class="mono-tag" id="pg-model-line">No model</span>
           </div>
           <button class="btn btn-ghost btn-sm" id="pg-clear" type="button">${icon('refresh', 13)} New chat</button>
         </div>
@@ -53,7 +53,7 @@ export function mount(el, context, params) {
         </form>
       </section>
       <aside class="panel chat-controls" aria-label="Generation settings">
-        <div class="panel-head"><span class="mono-label">GENERATION</span><span class="mono-tag">LOCAL</span></div>
+        <div class="panel-head"><span class="mono-label">Generation</span><span class="mono-tag">Local</span></div>
         <div class="panel-body chat-controls-body">
           <div class="field">
             <label for="pg-model">Model</label>
@@ -75,7 +75,7 @@ export function mount(el, context, params) {
             <textarea class="textarea" id="pg-system" rows="3" placeholder="e.g. You are a helpful hardware shop assistant."></textarea>
           </div>
           <div class="side-note">
-            <span class="mono-label">STAGE 02 · BASE CHECK</span>
+            <span class="mono-label">Stage 02 · Base check</span>
             <p id="pg-stage-note">Send one message with a base model to clear the Chat stage.</p>
           </div>
           <a class="btn btn-ghost btn-sm btn-block" href="#/datasets">${icon('data', 13)} Next: pick data ${icon('arrow', 13)}</a>
@@ -149,8 +149,8 @@ function render(s) {
     paramsRef.model = null;
     if (wantedFromParams) modelKey = wantedFromParams;
     else if (!modelKey || !opts.some(o => o.value === modelKey)) {
-      const wiz = getWizard();
-      const preferred = wiz.model && opts.some(o => o.value === `model:${wiz.model}`) ? `model:${wiz.model}` : null;
+      const active = s.active_model || getWizard().model;
+      const preferred = active && opts.some(o => o.value === `model:${active}`) ? `model:${active}` : null;
       modelKey = preferred || opts[0]?.value || '';
     }
     select.value = modelKey;
@@ -169,12 +169,12 @@ function syncModelMeta(s) {
   if (!root) return;
   const opt = currentOpt(s);
   const line = root.querySelector('#pg-model-line');
-  if (line) line.textContent = opt ? `${opt.group.toUpperCase()} · ${opt.label}` : 'NO MODEL AVAILABLE';
+  if (line) line.textContent = opt ? `${opt.group} · ${opt.label}` : 'No model available';
   const wiz = getWizard();
   const baseSlug = modelKey.startsWith('model:') ? modelKey.slice(6) : null;
   const checked = !!(baseSlug && wiz.chatChecked?.[baseSlug]);
   const st = root.querySelector('#pg-stage-state');
-  if (st) st.textContent = checked ? 'CHAT CLEARED' : 'NOT TESTED';
+  if (st) st.textContent = checked ? 'Chat cleared' : 'Not tested';
   const note = root.querySelector('#pg-stage-note');
   if (note) {
     note.textContent = baseSlug
@@ -224,7 +224,7 @@ function messageEl(m, index) {
   meta.className = 'msg-meta';
   const role = document.createElement('span');
   role.className = 'msg-role';
-  role.innerHTML = m.role === 'user' ? `${icon('chat', 12)} YOU` : `${icon('brain', 12)} ASSISTANT`;
+  role.innerHTML = m.role === 'user' ? `${icon('chat', 12)} You` : `${icon('brain', 12)} Assistant`;
   meta.appendChild(role);
   const info = document.createElement('span');
   info.className = 'msg-info';

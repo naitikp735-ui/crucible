@@ -252,6 +252,71 @@ def models_payload(store):
     return out, fused
 
 
+def build_train_cmd(run):
+    """The exact trainer command for a run (used for launching and for Proof & artifacts)."""
+    cfg = run.get("config") or {}
+    iters = int(cfg.get("iters", run.get("iters") or 60))
+    cmd = [
+        config.PYTHON, "-m", "app.train_worker",
+        "--model", str(run["model_path"]),
+        "--data", str(run["run_dir"]),
+        "--adapter-path", str(run["adapter_path"]),
+        "--iters", str(iters),
+        "--learning-rate", str(cfg.get("learning_rate", run.get("lr", 1e-4))),
+        "--num-layers", str(int(cfg.get("num_layers", run.get("num_layers", 8)))),
+        "--batch-size", str(int(cfg.get("batch_size", run.get("batch_size", 1)))),
+        "--max-seq-length", str(int(cfg.get("max_seq_length", run.get("max_seq_length", 512)))),
+        "--save-every", str(int(cfg.get("save_every", 20))),
+        "--steps-per-report", str(int(cfg.get("steps_per_report", 5))),
+        "--steps-per-eval", str(int(cfg.get("steps_per_eval", cfg.get("save_every", 20)))),
+        "--seed", str(int(cfg.get("seed", 0))),
+        "--rank", str(int(cfg.get("rank", 8))),
+        "--grad-accumulation-steps", str(int(cfg.get("grad_accumulation_steps", 1))),
+        "--mask-prompt",
+    ]
+    if cfg.get("resume_adapter_file"):
+        cmd += ["--resume-adapter-file", str(cfg["resume_adapter_file"])]
+    return cmd
+
+
+def build_fuse_cmd(run):
+    return [config.PYTHON, "-m", "mlx_lm", "fuse",
+            "--model", str(run["model_path"]),
+            "--adapter-path", str(run["adapter_path"]),
+            "--save-path", str(config.FUSED / run["id"])]
+
+
+def active_checkpoint(run):
+    cfg = run.get("config") or {}
+    val = cfg.get("active_checkpoint", "final")
+    return val if val != "final" else "final"
+
+
+def checkpoint_val_loss(step, valid):
+    """Pair a saved checkpoint step with the nearest real validation loss.
+
+    MLX-LM reports the validation pass for step N at iteration N-1 (e.g. a
+    checkpoint at step 300 is scored at iteration 299). Only accept a match
+    within a few iterations so unrelated validation runs are never attached.
+    """
+    best = None
+    try:
+        step = int(step)
+    except (TypeError, ValueError):
+        return None
+    for point in valid or []:
+        try:
+            it, vloss = int(point[0]), float(point[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if not math.isfinite(vloss):
+            continue
+        dist = min(abs(it - step), abs(it + 1 - step))
+        if dist <= 3 and (best is None or dist < best[0]):
+            best = (dist, round(vloss, 5))
+    return best[1] if best else None
+
+
 def system_info():
     try:
         chip = subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip()
@@ -294,6 +359,11 @@ class JobManager:
 
     def _restore(self):
         stale = self.store.get_meta("current_job")
+        if stale and stale.get("kind") == "serve":
+            # API server processes do not survive a Crucible restart, so a stored
+            # serve job would otherwise show a phantom "running" API.
+            self.store.set_meta("current_job", None)
+            stale = None
         if stale:
             self.tracker.restore(stale)
             # A job that was still running when the app last exited cannot be
@@ -434,23 +504,9 @@ class JobManager:
         save_every = int(cfg.get("save_every", 20))
         steps_per_report = int(cfg.get("steps_per_report", 5))
         steps_per_eval = int(cfg.get("steps_per_eval", save_every))
-        cmd = [
-            config.PYTHON, "-m", "app.train_worker",
-            "--model", run["model_path"],
-            "--data", str(run_dir),
-            "--adapter-path", str(adapter_dir),
-            "--iters", str(iters),
-            "--learning-rate", str(cfg["learning_rate"]),
-            "--num-layers", str(num_layers),
-            "--batch-size", str(cfg["batch_size"]),
-            "--max-seq-length", str(cfg["max_seq_length"]),
-            "--save-every", str(save_every),
-            "--steps-per-report", str(steps_per_report),
-            "--steps-per-eval", str(steps_per_eval),
-            "--mask-prompt",
-        ]
-        if cfg.get("resume_adapter_file"):
-            cmd += ["--resume-adapter-file", str(cfg["resume_adapter_file"])]
+        cmd = build_train_cmd(run)
+        raw_log_path = run_dir / "trainer.log"
+        raw_log_path.write_text("")
         started = time.time()
         error_text = None
         nan_flag = False
@@ -553,6 +609,12 @@ class JobManager:
                     done_events = True
                     break
                 stripped = strip_ansi(line).strip()
+                try:
+                    if raw_log_path.exists() and raw_log_path.stat().st_size < 8 * 1024 * 1024:
+                        with open(raw_log_path, "a") as rf:
+                            rf.write(stripped[:1200] + "\n")
+                except OSError:
+                    pass
                 if line.startswith(EVENT_PREFIX):
                     try:
                         ev = json.loads(line[len(EVENT_PREFIX):])
@@ -654,9 +716,28 @@ class JobManager:
             train_pts = [[p[0], p[1]] for p in metrics["train"]]
             val_pts = [[p[0], p[1]] for p in metrics["valid"]]
             verdict = brain.train_verdict(train_pts, val_pts)
+            # Pair validation points with real saved checkpoints; lowest val loss is the best checkpoint.
+            ckpt_steps = {}
+            for p in sorted(ckpt_dir.glob("step_*.safetensors")):
+                m = re.match(r"step_(\d+)\.safetensors$", p.name)
+                if m:
+                    ckpt_steps[int(m.group(1))] = p.name
+            best_ckpt = None
+            for it, vloss in sorted(metrics["valid"], key=lambda x: x[1]):
+                step = min(ckpt_steps, key=lambda s: abs(s - int(it))) if ckpt_steps else None
+                if step is not None:
+                    best_ckpt = {"step": step, "val_loss": round(float(vloss), 5),
+                                 "filename": ckpt_steps[step], "reported_at": int(it)}
+                    break
+            metrics["checkpoints"] = [
+                {"step": s, "filename": n, "val_loss": checkpoint_val_loss(s, metrics["valid"])}
+                for s, n in sorted(ckpt_steps.items())
+            ]
+            metrics["best_checkpoint"] = best_ckpt
             metrics["finished_at"] = finished
             metrics["verdict"] = verdict
             metrics["status"] = status
+            metrics["raw_log"] = "trainer.log"
             write_json_atomic(run_dir / "metrics.json", metrics)
 
             updates = dict(
@@ -776,10 +857,7 @@ class JobManager:
         fused_dir = config.FUSED / run_id
         if fused_dir.exists():
             shutil.rmtree(fused_dir, ignore_errors=True)
-        cmd = [config.PYTHON, "-m", "mlx_lm", "fuse",
-               "--model", run["model_path"],
-               "--adapter-path", str(adapter_dir),
-               "--save-path", str(fused_dir)]
+        cmd = build_fuse_cmd(run)
         error_text = None
         try:
             proc = subprocess.Popen(cmd, cwd=str(config.ROOT), stdout=subprocess.PIPE,
@@ -808,7 +886,9 @@ class JobManager:
                 self.store.update_run(run_id, error=error_text)
                 self.tracker.finish("failed", error_text)
                 return
-            self.store.update_run(run_id, fused_path=str(fused_dir))
+            cfg = dict(run.get("config") or {})
+            cfg["fused_checkpoint"] = active_checkpoint(run)
+            self.store.update_run(run_id, fused_path=str(fused_dir), config=cfg)
             self.tracker.update(progress={"pct": 100, "detail": "fused model ready"})
             self.tracker.finish("done")
         except Exception as e:

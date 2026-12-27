@@ -9,6 +9,7 @@ FUSED = MODELS / "fused"
 DATASETS = DATA / "datasets"
 RUNS = DATA / "runs"
 ADAPTERS = DATA / "adapters"
+EXPORTS = DATA / "exports"
 EXAMPLES = ROOT / "examples"
 STATIC = ROOT / "static"
 DB_PATH = DATA / "app.db"
@@ -59,7 +60,7 @@ SAMPLE_DATASET_ID = "sample-hardware-shop"
 
 
 def ensure_dirs():
-    for d in (DATA, MODELS, FUSED, DATASETS, RUNS, ADAPTERS):
+    for d in (DATA, MODELS, FUSED, DATASETS, RUNS, ADAPTERS, EXPORTS):
         d.mkdir(parents=True, exist_ok=True)
 
 

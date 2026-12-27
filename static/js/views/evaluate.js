@@ -24,7 +24,7 @@ export function mount(el, context, params) {
   root.innerHTML = `
     <div class="page-head">
       <div>
-        <div class="eyebrow"><span class="eyebrow-rule"></span>EVALUATION</div>
+        <div class="eyebrow"><span class="eyebrow-rule"></span>Evaluate</div>
         <h1>Which one actually learned?</h1>
         <p class="lede">Run the same prompts through the base model and the base + LoRA adapter, side by side. Vote on the better answer — every vote is stored locally and feeds the adapter win rate.</p>
       </div>
@@ -32,7 +32,7 @@ export function mount(el, context, params) {
     <div id="ev-gate"></div>
     <div id="ev-main" hidden>
       <section class="panel ev-form-panel" aria-label="Evaluation setup">
-        <div class="panel-head"><span class="mono-label">01 / PICK A RUN &amp; PROMPTS</span><span class="mono-tag">GREEDY DECODING · TEMP 0</span></div>
+        <div class="panel-head"><span class="mono-label">01 / Pick a run &amp; prompts</span><span class="mono-tag">Greedy decoding · temp 0</span></div>
         <div class="panel-body">
           <div class="form-grid">
             <div class="field">
@@ -64,8 +64,8 @@ export function mount(el, context, params) {
       </section>
       <section class="panel results-panel" aria-label="Evaluation results">
         <div class="panel-head">
-          <div><span class="mono-label">02 / SIDE-BY-SIDE</span><h3 class="panel-title">Base vs base + adapter</h3></div>
-          <span class="mono-tag" id="ev-results-meta">NOT RUN YET</span>
+          <div><span class="mono-label">02 / Side-by-side</span><h3 class="panel-title">Base vs base + adapter</h3></div>
+          <span class="mono-tag" id="ev-results-meta">Not run yet</span>
         </div>
         <div id="ev-summary" class="eval-summary"></div>
         <div id="ev-results" class="eval-results"></div>
@@ -142,10 +142,10 @@ function renderRunStrip(run) {
   if (!run) { strip.innerHTML = ''; return; }
   const v = run.verdict || {};
   strip.innerHTML = `<div class="ev-strip-grid">
-    <div><span class="mono-label">MODEL</span><b>${esc(run.model_slug)}</b></div>
-    <div><span class="mono-label">DATASET</span><b>${esc(run.dataset_name || run.dataset_id)}</b></div>
-    <div><span class="mono-label">TRAIN LOSS</span><b>${fmtLoss(run.initial_train_loss)} → <em class="lime">${fmtLoss(run.final_train_loss)}</em></b></div>
-    <div><span class="mono-label">VERDICT</span><b>${esc(v.label || '—')}</b></div>
+    <div><span class="mono-label">Model</span><b>${esc(run.model_slug)}</b></div>
+    <div><span class="mono-label">Dataset</span><b>${esc(run.dataset_name || run.dataset_id)}</b></div>
+    <div><span class="mono-label">Train loss</span><b>${fmtLoss(run.initial_train_loss)} → <em class="lime">${fmtLoss(run.final_train_loss)}</em></b></div>
+    <div><span class="mono-label">Verdict</span><b>${esc(v.label || '—')}</b></div>
   </div>`;
 }
 
@@ -200,7 +200,7 @@ function renderSummary() {
   const pct = (n) => total ? (n * 100 / total).toFixed(1) : 0;
   box.innerHTML = `
     <div class="winrate-main">
-      <span class="mono-label">ADAPTER WIN RATE</span>
+      <span class="mono-label">Adapter win rate</span>
       <div class="winrate-big">${s.adapter_win_rate === null || s.adapter_win_rate === undefined ? '—' : Number(s.adapter_win_rate).toFixed(1) + '%'}</div>
       <span class="mono-tag">${total ? `from ${total} local vote${total === 1 ? '' : 's'}` : 'no votes yet — vote below'}</span>
     </div>
@@ -222,7 +222,7 @@ function renderResults() {
   const box = root.querySelector('#ev-results');
   const meta = root.querySelector('#ev-results-meta');
   if (loadingEval) {
-    meta.textContent = 'EVALUATING…';
+    meta.textContent = 'Evaluating…';
     box.innerHTML = `<div class="eval-loading">
       <span class="spinner"></span>
       <div><strong>Running real forward passes…</strong><p>Loading the base model, generating answers; then loading the adapter and generating again. This takes a few seconds on Apple silicon.</p></div>
@@ -230,7 +230,7 @@ function renderResults() {
     return;
   }
   if (!results) {
-    meta.textContent = 'NOT RUN YET';
+    meta.textContent = 'Not run yet';
     box.innerHTML = `<div class="empty small">
       <span class="empty-ic">${icon('evaluate', 22)}</span>
       <h3>No comparison yet</h3>
@@ -238,7 +238,7 @@ function renderResults() {
     </div>`;
     return;
   }
-  meta.textContent = `${results.results.length} PROMPT${results.results.length === 1 ? '' : 'S'} · ${results.run_id}`;
+  meta.textContent = `${results.results.length} prompt${results.results.length === 1 ? '' : 's'} · ${results.run_id}`;
   box.innerHTML = results.results.map((r, i) => {
     const same = results.identical?.[i];
     const voted = votedIdx.has(i) ? votedIdx.get(i) : null;
@@ -246,20 +246,20 @@ function renderResults() {
       <div class="eval-prompt">
         <span class="eval-num">${String(i + 1).padStart(2, '0')}</span>
         <p>${esc(r.prompt)}</p>
-        ${same ? '<span class="tag tag-amber">IDENTICAL OUTPUT</span>' : '<span class="tag tag-lime">OUTPUTS DIFFER</span>'}
+        ${same ? '<span class="tag tag-amber">Identical output</span>' : '<span class="tag tag-lime">Outputs differ</span>'}
       </div>
       <div class="eval-answers">
         <div class="answer answer-base">
-          <div class="answer-head"><span class="answer-tag amber">BASE MODEL</span><span class="mono-tag">no adapter</span></div>
+          <div class="answer-head"><span class="answer-tag amber">Base model</span><span class="mono-tag">no adapter</span></div>
           <div class="answer-text">${esc(r.base || '(empty reply)')}</div>
         </div>
         <div class="answer answer-adapter">
-          <div class="answer-head"><span class="answer-tag lime">BASE + ADAPTER</span><span class="mono-tag">${esc(runId)}</span></div>
+          <div class="answer-head"><span class="answer-tag lime">Base + adapter</span><span class="mono-tag">${esc(runId)}</span></div>
           <div class="answer-text">${esc(r.adapter || '(empty reply)')}</div>
         </div>
       </div>
       <div class="eval-vote">
-        <span class="mono-label">WHICH ANSWER IS BETTER?</span>
+        <span class="mono-label">Which answer is better?</span>
         <div class="vote-btns" role="group" aria-label="Vote for prompt ${i + 1}">
           <button class="btn btn-vote base ${voted === 'base' ? 'chosen' : ''}" data-vote="base" data-idx="${i}" ${voted ? 'disabled' : ''}>${icon('thumbUp', 13)} Base better</button>
           <button class="btn btn-vote tie ${voted === 'tie' ? 'chosen' : ''}" data-vote="tie" data-idx="${i}" ${voted ? 'disabled' : ''}>Tie</button>

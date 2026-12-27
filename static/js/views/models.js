@@ -17,17 +17,17 @@ export function mount(el, context) {
   root.innerHTML = `
     <div class="page-head">
       <div>
-        <div class="eyebrow"><span class="eyebrow-rule"></span>MODEL BENCH</div>
+        <div class="eyebrow"><span class="eyebrow-rule"></span>Models</div>
         <h1>Small models, locally held.</h1>
         <p class="lede">Only small 4-bit MLX models that fit a 16 GB Mac. Downloads go straight from Hugging Face into <code>data/models/</code> — no cloud account, no uploads.</p>
       </div>
       <div class="head-stats" id="model-head-stats"></div>
     </div>
     <div id="model-job"></div>
-    <div class="section-bar"><span class="mono-label">CURATED CATALOG</span><span class="mono-tag">MLX-COMMUNITY · 4-BIT · INSTRUCT</span></div>
+    <div class="section-bar"><span class="mono-label">Curated catalog</span><span class="mono-tag">MLX Community · 4-bit · Instruct</span></div>
     <div class="model-list" id="model-list"><div class="page-loading"><span class="spinner"></span><span>Checking local models…</span></div></div>
     <section class="panel custom-panel">
-      <div class="panel-head"><span class="mono-label">CUSTOM HUGGING FACE REPO</span><span class="mono-tag">MUST BE MLX-FORMAT</span></div>
+      <div class="panel-head"><span class="mono-label">Custom Hugging Face repo</span><span class="mono-tag">Must be MLX format</span></div>
       <div class="panel-body">
         <form id="custom-form" class="custom-form" novalidate>
           <div class="field grow">
@@ -73,10 +73,17 @@ async function onListClick(e) {
   const useBtn = e.target.closest('[data-use-model]');
   if (useBtn) {
     const slug = useBtn.dataset.useModel;
-    setWizard({ model: slug, activeStep: 0 });
-    selectedSlug = slug;
-    toast('Base model selected for the pipeline.', 'success', useBtn.dataset.label || slug);
-    await ctx.refresh(true);
+    useBtn.disabled = true;
+    try {
+      await api('/api/models/active', { method: 'POST', body: { slug } });
+      setWizard({ model: slug, activeStep: 0 });
+      selectedSlug = slug;
+      toast('This model is now the active base for Home, Playground, Train and Export.', 'success', useBtn.dataset.label || slug);
+      await ctx.refresh(true);
+    } catch (err) {
+      toast(err.message, 'error', 'Could not set active model');
+      useBtn.disabled = false;
+    }
     return;
   }
   const dlBtn = e.target.closest('[data-download]');
@@ -103,8 +110,8 @@ function render(s) {
   // Header stats
   const downloaded = models.filter(m => m.downloaded).length;
   const localGb = models.filter(m => m.downloaded).reduce((a, m) => a + (m.local_size_gb || 0), 0);
-  const statsHtml = `<div class="stat-inline"><span class="mono-label">ON DISK</span><b>${downloaded}<small>/${models.length}</small></b></div>
-    <div class="stat-inline"><span class="mono-label">LOCAL SIZE</span><b>${fmtNum(localGb, 2)}<small>GB</small></b></div>`;
+  const statsHtml = `<div class="stat-inline"><span class="mono-label">On disk</span><b>${downloaded}<small>/${models.length}</small></b></div>
+    <div class="stat-inline"><span class="mono-label">Local size</span><b>${fmtNum(localGb, 2)}<small>GB</small></b></div>`;
   const hs = root.querySelector('#model-head-stats');
   if (hs && hs.dataset.html !== statsHtml) { hs.innerHTML = statsHtml; hs.dataset.html = statsHtml; }
 
@@ -119,7 +126,7 @@ function render(s) {
       jobEl.innerHTML = `<div class="job-banner ${running ? 'running' : job.status === 'failed' ? 'failed' : ''}">
         <div class="job-banner-top">
           <div class="job-banner-title">${running ? spinner() : icon(job.status === 'failed' ? 'warn' : 'info', 16)}<strong>${esc(job.label)}</strong></div>
-          <span class="tag ${running ? 'tag-lime' : job.status === 'failed' ? 'tag-red' : ''}">${esc(String(job.status).toUpperCase())}</span>
+          <span class="tag ${running ? 'tag-lime' : job.status === 'failed' ? 'tag-red' : ''}">${esc(String(job.status || '').replace(/^./, ch => ch.toUpperCase()))}</span>
         </div>
         <div class="progress"><span style="width:${Math.max(0, Math.min(100, Number(p.pct) || 0))}%"></span></div>
         <div class="job-banner-foot"><span>${esc(p.detail || (job.status === 'failed' ? job.error || 'Download failed' : 'working…'))}</span>
@@ -137,11 +144,11 @@ function render(s) {
   const sig = JSON.stringify({
     models: models.map(m => [m.slug, m.downloaded, m.local_size_gb, m.kind, m.label]),
     job: job ? [job.kind, job.ref, job.status, job.ref && job.meta?.slug] : null,
-    selected: getWizard().model,
+    active: s.active_model || getWizard().model,
   });
   if (sig !== modelsSig) {
     modelsSig = sig;
-    const current = getWizard().model;
+    const current = s.active_model || getWizard().model;
     const busy = job && job.status === 'running';
     const listEl = root.querySelector('#model-list');
     if (!models.length) { listEl.innerHTML = '<div class="inline-empty">No models in the catalog.</div>'; return; }
@@ -151,7 +158,7 @@ function render(s) {
       let action = '';
       if (m.downloaded) {
         action = `<button class="btn ${isSelected ? 'btn-secondary' : 'btn-primary'} btn-sm" data-use-model="${esc(m.slug)}" data-label="${esc(m.label)}" ${isSelected ? 'aria-pressed="true"' : ''}>
-          ${isSelected ? `${icon('check', 13)} Selected as base` : 'Use as base'}</button>
+          ${isSelected ? `${icon('check', 13)} Active model` : 'Use this model'}</button>
           <a class="btn btn-ghost btn-sm" href="#/playground/${esc(m.slug)}">${icon('chat', 13)} Chat</a>`;
       } else if (isDownloading) {
         action = `<span class="mono-tag"><span class="spinner sm"></span> downloading</span>`;
@@ -163,16 +170,16 @@ function render(s) {
         <div class="model-main">
           <div class="model-title-row">
             <h2>${esc(m.label)}</h2>
-            ${m.default ? '<span class="tag tag-lime">DEFAULT</span>' : ''}
-            ${m.kind === 'custom' ? '<span class="tag tag-amber">CUSTOM REPO</span>' : ''}
-            ${m.downloaded ? '<span class="tag tag-lime">ON DISK</span>' : '<span class="tag">REMOTE</span>'}
+            ${isSelected ? '<span class="tag tag-lime">Active model</span>' : ''}
+            ${m.kind === 'custom' ? '<span class="tag tag-amber">Custom repo</span>' : ''}
+            ${m.downloaded ? (isSelected ? '' : '<span class="tag">On disk</span>') : '<span class="tag">Remote</span>'}
           </div>
           <div class="model-repo">${esc(m.repo || m.slug)}</div>
           <div class="model-specs">
-            <span><i>PARAMS</i>${esc(m.params || '—')}</span>
-            <span><i>QUANT</i>${esc(m.quant || '—')}</span>
-            <span><i>LAYERS</i>${m.layers ? esc(m.layers) : '—'}</span>
-            <span><i>SIZE</i>${m.downloaded ? esc(m.local_size_gb ?? '—') + ' GB local' : (m.size_gb ? '~' + esc(m.size_gb) + ' GB' : 'unknown')}</span>
+            <span><i>Params</i>${esc(m.params || '—')}</span>
+            <span><i>Quant</i>${esc(m.quant || '—')}</span>
+            <span><i>Layers</i>${m.layers ? esc(m.layers) : '—'}</span>
+            <span><i>Size</i>${m.downloaded ? esc(m.local_size_gb ?? '—') + ' GB local' : (m.size_gb ? '~' + esc(m.size_gb) + ' GB' : 'unknown')}</span>
           </div>
           <p class="model-note">${esc(m.note || '')}</p>
           ${isDownloading ? `<div class="progress slim"><span style="width:${Math.max(0, Math.min(100, Number(job.progress?.pct) || 0))}%"></span></div>` : ''}

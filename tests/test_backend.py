@@ -1,9 +1,12 @@
+import hashlib
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 
-from app import brain, data_prep
+from app import brain, bundle, data_prep, jobs
 from app.jobs import JobConflict, JobTracker
 
 
@@ -151,6 +154,207 @@ class JobTrackerTest(unittest.TestCase):
         # After a stale failure a new job can start
         t.start("train", ref="RUN_010", label="Train")
         self.assertEqual(t.current["status"], "running")
+
+
+class TrainCommandTest(unittest.TestCase):
+    def test_build_train_cmd_includes_rank_grad_accum_and_resume(self):
+        run = {
+            "id": "RUN_042", "model_path": "/models/base", "run_dir": "/runs/RUN_042",
+            "adapter_path": "/adapters/RUN_042", "iters": 120,
+            "config": {
+                "iters": 120, "learning_rate": 0.0001, "num_layers": 16, "batch_size": 1,
+                "max_seq_length": 512, "save_every": 20, "steps_per_report": 5,
+                "steps_per_eval": 20, "seed": 7, "rank": 16, "grad_accumulation_steps": 4,
+                "resume_adapter_file": "/runs/RUN_001/checkpoints/step_0020.safetensors",
+            },
+        }
+        cmd = jobs.build_train_cmd(run)
+        self.assertEqual(cmd[cmd.index("--rank") + 1], "16")
+        self.assertEqual(cmd[cmd.index("--grad-accumulation-steps") + 1], "4")
+        self.assertEqual(cmd[cmd.index("--seed") + 1], "7")
+        self.assertEqual(cmd[cmd.index("--resume-adapter-file") + 1],
+                         "/runs/RUN_001/checkpoints/step_0020.safetensors")
+        self.assertIn("--mask-prompt", cmd)
+
+
+class CheckpointValLossTest(unittest.TestCase):
+    def test_pairs_step_with_nearest_real_validation_point(self):
+        valid = [[0, 5.3282], [49, 2.50569], [99, 2.38417], [299, 1.81408], [349, float("nan")]]
+        self.assertEqual(jobs.checkpoint_val_loss(50, valid), 2.50569)
+        self.assertEqual(jobs.checkpoint_val_loss(100, valid), 2.38417)
+        self.assertEqual(jobs.checkpoint_val_loss(300, valid), 1.81408)
+        self.assertEqual(jobs.checkpoint_val_loss(0, valid), 5.3282)
+
+    def test_does_not_attach_unrelated_or_invalid_points(self):
+        valid = [[0, 5.3], [49, 2.5], [349, float("nan")]]
+        self.assertIsNone(jobs.checkpoint_val_loss(150, valid))
+        self.assertIsNone(jobs.checkpoint_val_loss(350, valid))
+        self.assertIsNone(jobs.checkpoint_val_loss("final", valid))
+        self.assertIsNone(jobs.checkpoint_val_loss(50, []))
+
+
+class PeftConversionTest(unittest.TestCase):
+    def test_mlx_adapter_is_transposed_and_alpha_matches_mlx_scale(self):
+        from safetensors.numpy import load_file, save, save_file
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "adapters.safetensors"
+            # MLX: lora_a [in=6, r=4], lora_b [r=4, out=5]
+            a = np.arange(24, dtype=np.float32).reshape(6, 4)
+            b = np.arange(20, dtype=np.float32).reshape(4, 5)
+            save_file({
+                "model.layers.2.self_attn.q_proj.lora_a": a,
+                "model.layers.2.self_attn.q_proj.lora_b": b,
+                "model.layers.2.mlp.down_proj.lora_a": a,
+                "model.layers.2.mlp.down_proj.lora_b": b,
+            }, str(src))
+            tensors, modules, layers, rank = bundle.mlx_adapter_to_peft(src)
+            self.assertEqual(rank, 4)
+            self.assertEqual(layers, [2])
+            self.assertEqual(modules, ["down_proj", "q_proj"])
+            name_a = "base_model.model.model.layers.2.self_attn.q_proj.lora_A.weight"
+            name_b = "base_model.model.model.layers.2.self_attn.q_proj.lora_B.weight"
+            self.assertEqual(tensors[name_a].shape, (4, 6))
+            self.assertEqual(tensors[name_b].shape, (5, 4))
+            self.assertEqual(tensors[name_a].dtype, np.float16)
+            np.testing.assert_array_equal(tensors[name_a], a.T.astype(np.float16))
+            np.testing.assert_array_equal(tensors[name_b], b.T.astype(np.float16))
+            # Round-trip with safetensors bytes, as export_bundle does.
+            raw = save(tensors)
+            tmp2 = Path(td) / "out.safetensors"
+            tmp2.write_bytes(raw)
+            loaded = load_file(str(tmp2))
+            self.assertEqual(set(loaded.keys()), set(tensors.keys()))
+
+    def test_peft_config_and_base_mapping(self):
+        run = {"id": "RUN_009", "model_slug": "qwen2.5-1.5b-instruct-4bit",
+               "config": {"iters": 300, "learning_rate": 1e-4, "num_layers": 8, "rank": 16,
+                          "batch_size": 1, "max_seq_length": 512}}
+        cfg = bundle.peft_adapter_config(run, ["q_proj", "v_proj"], 16)
+        self.assertEqual(cfg["r"], 16)
+        self.assertEqual(cfg["lora_alpha"], 320.0)
+        self.assertEqual(cfg["base_model_name_or_path"], "Qwen/Qwen2.5-1.5B-Instruct")
+        self.assertEqual(bundle.base_hf_repo({"model_slug": "qwen2.5-0.5b-instruct-4bit"}), "Qwen/Qwen2.5-0.5B-Instruct")
+        self.assertEqual(bundle.base_hf_repo({"model_slug": "custom", "config": {}}), "custom")
+
+    def test_unknown_tensor_key_is_rejected(self):
+        from safetensors.numpy import save_file
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "bad.safetensors"
+            save_file({"lm_head.weight": np.zeros((2, 2), dtype=np.float16)}, str(src))
+            with self.assertRaises(ValueError):
+                bundle.mlx_adapter_to_peft(src)
+
+
+class FakeStore:
+    def __init__(self, path):
+        self.path = Path(path)
+
+    def dataset_path(self, dataset_id):
+        return self.path
+
+    def list_votes(self, run_id):
+        return []
+
+
+class ProofTest(unittest.TestCase):
+    def _make_run(self, td):
+        root = Path(td)
+        run_dir = root / "run"
+        adapter_dir = root / "adapter"
+        (run_dir / "checkpoints").mkdir(parents=True)
+        adapter_dir.mkdir()
+        train = [{"messages": [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}]}] * 9
+        valid = [{"messages": [{"role": "user", "content": "v"}, {"role": "assistant", "content": "b"}]}]
+        (run_dir / "train.jsonl").write_text("\n".join(json.dumps(x) for x in train) + "\n")
+        (run_dir / "valid.jsonl").write_text("\n".join(json.dumps(x) for x in valid) + "\n")
+        ds = root / "dataset.jsonl"
+        ds.write_text("\n".join(json.dumps(x) for x in train + valid) + "\n")
+        ds_hash = hashlib.sha256(ds.read_bytes()).hexdigest()[:16]
+        (run_dir / "config.json").write_text(json.dumps({
+            "iters": 20, "learning_rate": 1e-4, "num_layers": 2, "batch_size": 1,
+            "max_seq_length": 128, "rank": 4, "grad_accumulation_steps": 2,
+            "dataset_hash": ds_hash, "train_rows": 9, "valid_rows": 1,
+        }))
+        (run_dir / "metrics.json").write_text(json.dumps({
+            "train": [[1, 3.0], [5, 2.5]], "valid": [[5, 2.7]],
+            "checkpoints": [{"step": 10, "filename": "step_0010.safetensors"}],
+            "best_checkpoint": {"step": 10, "val_loss": 2.6},
+        }))
+        (run_dir / "brain.json").write_text(json.dumps({"snapshots": [{"step": 10}]}))
+        (run_dir / "trainer.log").write_text("@@C@@ first line\nplain trainer line\n@@C@@ last line\n")
+        (adapter_dir / "adapters.safetensors").write_bytes(b"fake-adapter-bytes")
+        (run_dir / "checkpoints" / "step_0010.safetensors").write_bytes(b"step-10")
+        run = {
+            "id": "RUN_100", "model_slug": "qwen2.5-0.5b-instruct-4bit",
+            "model_path": "/models/qwen2.5-0.5b-instruct-4bit",
+            "dataset_id": "ds-1", "dataset_name": "Test", "dataset_path": str(ds),
+            "run_dir": str(run_dir), "adapter_path": str(adapter_dir),
+            "fused_path": None, "iters": 20, "status": "done", "duration_s": 4.2,
+            "created_at": 100.0, "started_at": 101.0, "finished_at": 105.2,
+            "trainable_params": 1234, "trainable_pct": 0.5,
+            "config": json.loads((run_dir / "config.json").read_text()),
+        }
+        return run, run_dir, adapter_dir, ds
+
+    def test_proof_without_fused_is_all_ok_and_hashes_are_real(self):
+        with tempfile.TemporaryDirectory() as td:
+            run, run_dir, adapter_dir, ds = self._make_run(td)
+            proof = bundle.build_proof(run, FakeStore(ds))
+            self.assertTrue(proof["all_ok"], proof["checks"])
+            self.assertNotIn("fused_exists", proof["checks"])
+            self.assertEqual(proof["fused"], {"exists": False, "matches_active": None, "stale": False, "checkpoint": None})
+            self.assertIn("--rank 4", proof["commands"]["train"])
+            self.assertIn("--grad-accumulation-steps 2", proof["commands"]["train"])
+            self.assertIsNone(proof["commands"]["serve_fused"])
+            by_group = {a["group"]: a for a in proof["artifacts"]}
+            self.assertIn("adapter", by_group)
+            art = next(a for a in proof["artifacts"] if a["path"].endswith("adapters.safetensors"))
+            self.assertEqual(art["sha256"], hashlib.sha256(b"fake-adapter-bytes").hexdigest())
+            self.assertEqual(proof["logs"]["raw_total_lines"], 3)
+            self.assertEqual(proof["logs"]["raw_first"][0], "@@C@@ first line")
+            self.assertEqual(proof["logs"]["raw_last"][-1], "@@C@@ last line")
+            self.assertEqual(proof["dataset"]["train_rows"], 9)
+            self.assertTrue(proof["checks"]["dataset_hash_matches"])
+
+    def test_proof_flags_stale_fused_copy(self):
+        with tempfile.TemporaryDirectory() as td:
+            run, run_dir, adapter_dir, ds = self._make_run(td)
+            fused = Path(td) / "fused"
+            fused.mkdir()
+            (fused / "config.json").write_text("{}")
+            (fused / "model.safetensors").write_bytes(b"weights")
+            (fused / ".cache").mkdir()
+            (fused / ".cache" / "huggingface").mkdir()
+            (fused / ".cache" / "huggingface" / "x").write_text("cache should not be listed")
+            run["fused_path"] = str(fused)
+            run["config"]["fused_checkpoint"] = 10
+            run["config"]["active_checkpoint"] = "final"
+            proof = bundle.build_proof(run, FakeStore(ds))
+            self.assertFalse(proof["checks"]["fused_matches_active_checkpoint"])
+            self.assertFalse(proof["all_ok"])
+            self.assertTrue(proof["fused"]["exists"])
+            self.assertTrue(proof["fused"]["stale"])
+            self.assertFalse(any(".cache" in a["path"] for a in proof["artifacts"]))
+            self.assertIn("--model", proof["commands"]["serve_fused"])
+            # Matching active checkpoint makes proof pass again.
+            run["config"]["active_checkpoint"] = 10
+            proof2 = bundle.build_proof(run, FakeStore(ds))
+            self.assertTrue(proof2["all_ok"], proof2["checks"])
+            self.assertTrue(proof2["fused"]["matches_active"])
+
+
+class JobRestoreTest(unittest.TestCase):
+    def test_restore_drops_stale_serve_job(self):
+        with tempfile.TemporaryDirectory() as td:
+            from app.db import Store
+            store = Store(Path(td) / "test.db")
+            store.set_meta("current_job", {"kind": "serve", "ref": "model:x", "label": "Serve x",
+                                           "status": "done", "started_at": 1.0, "finished_at": 2.0,
+                                           "error": None, "progress": None, "log_tail": [], "meta": {}})
+            mgr = jobs.JobManager(store)
+            self.assertIsNone(mgr.snapshot())
+            self.assertIsNone(mgr.serve_public())
+            self.assertIsNone(store.get_meta("current_job"))
 
 
 if __name__ == "__main__":

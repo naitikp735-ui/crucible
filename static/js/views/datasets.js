@@ -18,14 +18,14 @@ export function mount(el, context) {
   root.innerHTML = `
     <div class="page-head">
       <div>
-        <div class="eyebrow"><span class="eyebrow-rule"></span>DATASET INTAKE</div>
+        <div class="eyebrow"><span class="eyebrow-rule"></span>Datasets</div>
         <h1>Teach it your data.</h1>
         <p class="lede">Upload chat-style JSONL or prompt/completion CSV. Rows are validated, deduplicated, trimmed of oversized examples, and split 90/10 into train and validation sets.</p>
       </div>
     </div>
 
     <section class="panel upload-panel" aria-label="Upload dataset">
-      <div class="panel-head"><span class="mono-label">01 / UPLOAD &amp; VALIDATE</span><span class="mono-tag">MAX 5 MB · JSONL OR CSV</span></div>
+      <div class="panel-head"><span class="mono-label">01 / Upload &amp; validate</span><span class="mono-tag">Max 5 MB · JSONL or CSV</span></div>
       <div class="panel-body">
         <div class="upload-grid">
           <div>
@@ -37,7 +37,7 @@ export function mount(el, context) {
               <span class="dropzone-formats"><code>JSONL</code> <code>CSV</code></span>
             </label>
             <div class="schema-note">
-              <span class="mono-label">ACCEPTED ROW SHAPES</span>
+              <span class="mono-label">Accepted row shapes</span>
               <ul>
                 <li><code>{"messages":[{"role":"user","content":"…"},{"role":"assistant","content":"…"}]}</code></li>
                 <li><code>{"prompt":"…","completion":"…"}</code> — also <code>question/answer</code>, <code>instruction/output</code></li>
@@ -51,7 +51,7 @@ export function mount(el, context) {
               <input class="input" id="ds-name" type="text" maxlength="80" placeholder="e.g. Shop FAQ — Hindi + English">
             </div>
             <div class="field" id="ds-mapping" hidden>
-              <span class="label-row"><span class="mono-label">CSV COLUMN MAPPING</span></span>
+              <span class="label-row"><span class="mono-label">CSV column mapping</span></span>
               <div class="form-grid">
                 <div class="field">
                   <label for="ds-prompt-col">Prompt column</label>
@@ -77,7 +77,7 @@ export function mount(el, context) {
     </section>
 
     <section class="panel saved-panel" aria-label="Saved datasets">
-      <div class="panel-head"><span class="mono-label">02 / SAVED DATASETS</span><span class="mono-tag" id="ds-count">0 DATASETS</span></div>
+      <div class="panel-head"><span class="mono-label">02 / Saved datasets</span><span class="mono-tag" id="ds-count">0 datasets</span></div>
       <div id="ds-list" class="ds-list"><div class="page-loading"><span class="spinner"></span><span>Loading datasets…</span></div></div>
       <div id="ds-detail" class="ds-detail"></div>
     </section>`;
@@ -164,7 +164,7 @@ async function handleFile(file) {
   const baseName = file.name.replace(/\.[^.]+$/, '');
   pending = { filename: file.name, content, kind, name: baseName, size: file.size, headers: [], mapping: { prompt: '', completion: '' } };
   root.querySelector('#dz-title').textContent = file.name;
-  root.querySelector('#dz-sub').textContent = `${fmtBytes(file.size)} · ${kind.toUpperCase()} · loaded locally`;
+  root.querySelector('#dz-sub').textContent = `${fmtBytes(file.size)} · ${kind} · loaded locally`;
   root.querySelector('#ds-name').value = baseName;
   root.querySelector('#ds-reset').hidden = false;
 
@@ -232,11 +232,11 @@ function renderFilePreview() {
     });
   }
   box.innerHTML = `<div class="file-preview">
-    <div class="file-preview-head"><span class="mono-label">ROW PREVIEW · FIRST ${rows.length}</span><span class="mono-tag">${esc(summary)}</span></div>
+    <div class="file-preview-head"><span class="mono-label">Row preview · first ${rows.length}</span><span class="mono-tag">${esc(summary)}</span></div>
     <div class="file-preview-table">${rows.map(r => `
       <div class="fp-row ${r.bad ? 'bad' : ''}">
-        <div><span class="fp-tag">MASKED · PROMPT</span><p>${esc(r.q || '—')}</p></div>
-        <div><span class="fp-tag lime">TRAINED · COMPLETION</span><p>${esc(r.a || '—')}</p></div>
+        <div><span class="fp-tag">Masked · Prompt</span><p>${esc(r.q || '—')}</p></div>
+        <div><span class="fp-tag lime">Trained · Completion</span><p>${esc(r.a || '—')}</p></div>
       </div>`).join('') || '<div class="inline-empty">No preview rows.</div>'}</div>
   </div>`;
 }
@@ -265,11 +265,11 @@ async function saveDataset() {
     root.querySelector('#ds-result').innerHTML = `<div class="success-panel">
       <div class="success-head">${icon('check', 16)}<strong>Dataset saved · ${esc(ds.name)}</strong><span class="tag tag-lime">${esc(ds.id)}</span></div>
       <div class="report-grid">
-        <div><span class="mono-label">VALID ROWS</span><b class="lime">${fmtInt(rep.valid)}</b></div>
-        <div><span class="mono-label">TRAIN / VALID</span><b>${fmtInt(ds.train_rows)} / ${fmtInt(ds.valid_rows)}</b></div>
-        <div><span class="mono-label">DROPPED EMPTY</span><b>${fmtInt(rep.dropped_empty)}</b></div>
-        <div><span class="mono-label">DROPPED INVALID</span><b>${fmtInt(rep.dropped_invalid)}</b></div>
-        <div><span class="mono-label">DROPPED DUPES</span><b>${fmtInt(rep.dropped_duplicates)}</b></div>
+        <div><span class="mono-label">Usable rows</span><b class="lime">${fmtInt(rep.valid)}</b></div>
+        <div><span class="mono-label">Train / valid</span><b>${fmtInt(ds.train_rows)} / ${fmtInt(ds.valid_rows)}</b></div>
+        <div><span class="mono-label">Dropped empty</span><b>${fmtInt(rep.dropped_empty)}</b></div>
+        <div><span class="mono-label">Dropped invalid</span><b>${fmtInt(rep.dropped_invalid)}</b></div>
+        <div><span class="mono-label">Dropped duplicates</span><b>${fmtInt(rep.dropped_duplicates)}</b></div>
       </div>
     </div>`;
     toast('Dataset validated and saved.', 'success', ds.name);
@@ -294,7 +294,7 @@ function renderSaved(s) {
   const sig = JSON.stringify(datasets.map(d => [d.id, d.name, d.rows, d.train_rows, d.valid_rows, d.created_at, d.builtin])) + '|' + selectedId;
   if (sig === savedSig) return;
   savedSig = sig;
-  root.querySelector('#ds-count').textContent = `${datasets.length} DATASET${datasets.length === 1 ? '' : 'S'}`;
+  root.querySelector('#ds-count').textContent = `${datasets.length} dataset${datasets.length === 1 ? '' : 's'}`;
   if (!datasets.length) {
     root.querySelector('#ds-list').innerHTML = '<div class="inline-empty">No datasets saved yet.</div>';
     root.querySelector('#ds-detail').innerHTML = '';
@@ -310,12 +310,12 @@ function renderSaved(s) {
       <button class="ds-open" data-open-ds="${esc(ds.id)}" aria-expanded="${selectedId === ds.id}">
         <span class="ds-radio"><i></i></span>
         <span class="ds-main"><strong>${esc(ds.name)}</strong><small>${esc(ds.filename || ds.id)} · ${esc(ds.id)}</small></span>
-        <span class="ds-meta"><span class="ds-stat"><i>ROWS</i>${fmtInt(ds.rows)}</span><span class="ds-stat"><i>TRAIN</i>${fmtInt(ds.train_rows)}</span><span class="ds-stat"><i>VALID</i>${fmtInt(ds.valid_rows)}</span></span>
-        <span class="ds-tags">${ds.builtin ? '<span class="tag tag-lime">SAMPLE</span>' : '<span class="tag">CUSTOM</span>'}${rep.dropped_duplicates ? `<span class="tag tag-amber">${rep.dropped_duplicates} DUPES DROPPED</span>` : ''}</span>
+        <span class="ds-meta"><span class="ds-stat"><i>Rows</i>${fmtInt(ds.rows)}</span><span class="ds-stat"><i>Train</i>${fmtInt(ds.train_rows)}</span><span class="ds-stat"><i>Valid</i>${fmtInt(ds.valid_rows)}</span></span>
+        <span class="ds-tags">${ds.builtin ? '<span class="tag tag-lime">Sample</span>' : '<span class="tag">Custom</span>'}${rep.dropped_duplicates ? `<span class="tag tag-amber">${rep.dropped_duplicates} dupes dropped</span>` : ''}</span>
       </button>
       <div class="ds-actions">
         <button class="btn btn-sm ${chosen === ds.id ? 'btn-secondary' : 'btn-ghost'}" data-use-ds="${esc(ds.id)}" ${chosen === ds.id ? 'aria-pressed="true"' : ''}>${chosen === ds.id ? `${icon('check', 12)} Selected` : 'Use for training'}</button>
-        ${ds.builtin ? `<span class="mono-tag" title="Built-in sample cannot be deleted">LOCKED</span>` : `<button class="icon-btn" data-del-ds="${esc(ds.id)}" aria-label="Delete ${esc(ds.name)}" title="Delete dataset">${icon('trash', 15)}</button>`}
+        ${ds.builtin ? `<span class="mono-tag" title="Built-in sample cannot be deleted">Locked</span>` : `<button class="icon-btn" data-del-ds="${esc(ds.id)}" aria-label="Delete ${esc(ds.name)}" title="Delete dataset">${icon('trash', 15)}</button>`}
       </div>
     </div>`;
   }).join('');
@@ -333,7 +333,7 @@ async function loadDetail(id) {
     const rep = ds.report || {};
     box.innerHTML = `
       <div class="ds-detail-head">
-        <div><span class="mono-label">PREVIEW · ${esc(ds.name)}</span><h3>${fmtInt(ds.rows)} validated rows <small>· ${fmtInt(ds.train_rows)} train / ${fmtInt(ds.valid_rows)} valid</small></h3></div>
+        <div><span class="mono-label">Preview · ${esc(ds.name)}</span><h3>${fmtInt(ds.rows)} validated rows <small>· ${fmtInt(ds.train_rows)} train / ${fmtInt(ds.valid_rows)} valid</small></h3></div>
         <div class="ds-report-chips">
           <span class="tag">${fmtInt(rep.dropped_empty || 0)} empty dropped</span>
           <span class="tag">${fmtInt(rep.dropped_invalid || 0)} invalid dropped</span>
@@ -341,7 +341,7 @@ async function loadDetail(id) {
         </div>
       </div>
       <div class="ds-preview-wrap"><table class="data-table preview-table">
-        <thead><tr><th>#</th><th>PROMPT (MASKED)</th><th>COMPLETION (TRAINED)</th></tr></thead>
+        <thead><tr><th>#</th><th>Prompt (masked)</th><th>Completion (trained)</th></tr></thead>
         <tbody>${(ds.preview || []).map((r, i) => `<tr><td class="num">${String(i + 1).padStart(2, '0')}</td><td>${esc(r.prompt)}</td><td>${esc(r.completion)}</td></tr>`).join('')}</tbody>
       </table></div>`;
   } catch (err) {

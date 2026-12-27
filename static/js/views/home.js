@@ -32,7 +32,8 @@ function derived(s) {
   const wiz = getWizard();
   const models = modelsBySlug(s);
   const downloaded = (s.models || []).filter(m => m.downloaded && m.kind !== 'fused');
-  let selectedModel = wiz.model && models.get(wiz.model)?.downloaded ? wiz.model : null;
+  let selectedModel = s.active_model && models.get(s.active_model)?.downloaded ? s.active_model : null;
+  if (!selectedModel) selectedModel = wiz.model && models.get(wiz.model)?.downloaded ? wiz.model : null;
   if (!selectedModel) selectedModel = s.default_model || downloaded[0]?.slug || null;
   const datasets = s.datasets || [];
   let selectedDataset = datasets.find(d => d.id === wiz.datasetId) || datasets.find(d => d.id === 'sample-hardware-shop') || datasets[0] || null;
@@ -65,8 +66,8 @@ function render(s, force) {
   <div class="home">
     <section class="hero">
       <div class="hero-copy">
-        <div class="eyebrow"><span class="eyebrow-rule"></span>LOCAL MODEL LAB <span class="sep">/</span> PROTOCOL 01</div>
-        <h1>TRAIN A<br>SMALL MIND<span class="lime">.</span></h1>
+        <div class="eyebrow"><span class="eyebrow-rule"></span>Local model lab</div>
+        <h1>Train a small<br>mind<span class="lime">.</span></h1>
         <p class="hero-lede">Pick a small open model, teach it your data with real LoRA training, watch its weights reorganize, then serve it from this Mac. No cloud, no Docker, no bill.</p>
         <div class="hero-chips">
           <span class="hero-chip">${icon('chip', 13)} MLX native</span>
@@ -75,16 +76,16 @@ function render(s, force) {
         </div>
       </div>
       <div class="spec-plate" aria-label="Lab readout">
-        <div class="spec-top"><span>SPECIMEN</span><span class="spec-cross">+</span></div>
+        <div class="spec-top"><span>Specimen</span><span class="spec-cross">+</span></div>
         <div class="spec-body">
-          <div class="spec-model">${esc(d.selectedModelObj?.label || 'NO MODEL')}</div>
+          <div class="spec-model">${esc(d.selectedModelObj?.label || 'No model')}</div>
           <div class="spec-sub">${esc(d.selectedModel || 'select a model')}</div>
         </div>
         <div class="spec-grid">
-          <div><span class="mono-label">RUNS LOGGED</span><b>${String(totalRuns).padStart(2, '0')}</b></div>
-          <div><span class="mono-label">DATASETS</span><b>${String(d.datasets.length).padStart(2, '0')}</b></div>
-          <div><span class="mono-label">MEM</span><b>${esc(String(s.system?.total_mem_gb || '—'))}<small>GB</small></b></div>
-          <div><span class="mono-label">STAGE</span><b>${String(d.stepsDone.filter(Boolean).length).padStart(2, '0')}<small>/06</small></b></div>
+          <div><span class="mono-label">Runs logged</span><b>${String(totalRuns).padStart(2, '0')}</b></div>
+          <div><span class="mono-label">Datasets</span><b>${String(d.datasets.length).padStart(2, '0')}</b></div>
+          <div><span class="mono-label">Memory</span><b>${esc(String(s.system?.total_mem_gb || '—'))}<small>GB</small></b></div>
+          <div><span class="mono-label">Stage</span><b>${String(d.stepsDone.filter(Boolean).length).padStart(2, '0')}<small>/06</small></b></div>
         </div>
         <div class="spec-bars" aria-hidden="true">${Array.from({ length: 28 }, (_, i) => `<i style="height:${6 + ((i * 7) % 13)}px"></i>`).join('')}</div>
       </div>
@@ -92,7 +93,7 @@ function render(s, force) {
 
     <section class="panel pipeline" aria-label="Wizard pipeline">
       <div class="panel-head">
-        <div><span class="mono-label">WIZARD PIPELINE</span></div>
+        <div><span class="mono-label">Wizard pipeline</span></div>
         <div class="pipeline-progress"><span class="mono-tag">${d.stepsDone.filter(Boolean).length} / 6 stages cleared</span><span class="mini-segs">${d.stepsDone.map((x, i) => `<i class="${x ? 'on' : i === d.activeStep ? 'cur' : ''}"></i>`).join('')}</span></div>
       </div>
       <div class="rail" role="tablist" aria-label="Pipeline stages">
@@ -100,7 +101,7 @@ function render(s, force) {
           const done = d.stepsDone[i], active = i === d.activeStep;
           return `<button class="rail-step ${active ? 'active' : ''} ${done ? 'done' : ''}" role="tab" aria-selected="${active}" data-step="${i}" id="rail-${st.key}">
             <span class="rail-num">${done ? icon('check', 12) : String(i + 1).padStart(2, '0')}</span>
-            <span class="rail-text"><span class="rail-label">${st.label}</span><span class="rail-state">${done ? 'COMPLETE' : active ? 'IN PROGRESS' : 'UP NEXT'}</span></span>
+            <span class="rail-text"><span class="rail-label">${st.label}</span><span class="rail-state">${done ? 'Complete' : active ? 'In progress' : 'Up next'}</span></span>
           </button>`;
         }).join('')}
       </div>
@@ -143,7 +144,7 @@ function stageHtml(d, s) {
     <div class="stage-head">
       <div class="stage-title-wrap"><span class="stage-index">${String(i + 1).padStart(2, '0')}</span>
         <div><h2>${st.title}</h2><p>${lede}</p></div></div>
-      <span class="tag ${d.stepsDone[i] ? 'tag-lime' : ''}">${d.stepsDone[i] ? 'STAGE CLEARED' : 'ACTION NEEDED'}</span>
+      <span class="tag ${d.stepsDone[i] ? 'tag-lime' : ''}">${d.stepsDone[i] ? 'Stage cleared' : 'Action needed'}</span>
     </div>`;
 
   if (i === 0) {
@@ -164,8 +165,8 @@ function stageHtml(d, s) {
   if (i === 1) {
     return `${head('Before training, ask the base model something from your domain. You will compare it with the tuned adapter later.')}
       <div class="stage-grid-2">
-        <div class="stage-fact"><span class="mono-label">BASE MODEL</span><b>${esc(d.selectedModelObj?.label || 'Not selected')}</b><small>${esc(d.selectedModel || 'Pick one in stage 01')}</small></div>
-        <div class="stage-fact"><span class="mono-label">SUGGESTED PROBE</span><b class="mono-strong">“2 inch PVC pipe ka price kya hai?”</b><small>Also used for the brain confidence strip</small></div>
+        <div class="stage-fact"><span class="mono-label">Base model</span><b>${esc(d.selectedModelObj?.label || 'Not selected')}</b><small>${esc(d.selectedModel || 'Pick one in stage 01')}</small></div>
+        <div class="stage-fact"><span class="mono-label">Suggested probe</span><b class="mono-strong">“2 inch PVC pipe ka price kya hai?”</b><small>Also used for the brain confidence strip</small></div>
       </div>
       <div class="stage-actions">
         ${d.selectedModel ? `<a class="btn btn-primary" href="#/playground/${esc(d.selectedModel)}">${d.chatDone ? 'Back to Playground' : 'Open Playground'} ${icon('arrow', 14)}</a>` : `<a class="btn btn-primary" href="#/models">Pick a model first ${icon('arrow', 14)}</a>`}
@@ -178,7 +179,7 @@ function stageHtml(d, s) {
       <button class="choice-row ${d.selectedDataset?.id === ds.id ? 'selected' : ''}" data-pick-dataset="${esc(ds.id)}" aria-pressed="${d.selectedDataset?.id === ds.id}">
         <span class="choice-radio"><i></i></span>
         <span class="choice-main"><strong>${esc(ds.name)}</strong><small>${esc(ds.filename || ds.id)} · ${ds.train_rows} train / ${ds.valid_rows} valid</small></span>
-        <span class="choice-meta">${ds.builtin ? '<span class="tag tag-lime">SAMPLE</span>' : '<span class="tag">CUSTOM</span>'}<span class="mono-tag">${fmtInt(ds.rows)} rows</span></span>
+        <span class="choice-meta">${ds.builtin ? '<span class="tag tag-lime">Sample</span>' : '<span class="tag">Custom</span>'}<span class="mono-tag">${fmtInt(ds.rows)} rows</span></span>
       </button>`).join('') : '<div class="inline-empty">No datasets yet. Upload a JSONL or CSV file in Datasets.</div>';
     return `${head('Use chat-style JSONL or prompt/completion CSV. Crucible validates rows, drops blanks, duplicates and oversized examples, masks prompt tokens and holds out 10% for validation.')}
       <div class="choice-list">${rows}</div>
@@ -190,9 +191,9 @@ function stageHtml(d, s) {
 
   if (i === 3) {
     const summary = [
-      ['MODEL', d.selectedModelObj?.label || '—'],
-      ['DATASET', d.selectedDataset ? `${d.selectedDataset.name} · ${d.selectedDataset.rows} rows` : '—'],
-      ['CHECKPOINTS', d.latestDone ? `latest run ${d.latestDone.id}` : 'every 10–20 iters, with brain snapshot'],
+      ['Model', d.selectedModelObj?.label || '—'],
+      ['Dataset', d.selectedDataset ? `${d.selectedDataset.name} · ${d.selectedDataset.rows} rows` : '—'],
+      ['Checkpoints', d.latestDone ? `latest run ${d.latestDone.id}` : 'every 10–20 iters, with brain snapshot'],
     ];
     return `${head('Review the preflight plan before a single step runs: usable rows, masked prompt tokens, trainable parameters, estimated memory and epochs.')}
       <div class="stage-facts">${summary.map(([k, v]) => `<div class="stage-fact"><span class="mono-label">${k}</span><b>${esc(v)}</b></div>`).join('')}</div>
@@ -210,7 +211,7 @@ function stageHtml(d, s) {
     }
     const r = d.latestDone;
     return `${head('Run held-out prompts through the base model and the adapter side by side, then vote which answer is better. Votes build an adapter win rate.')}
-      <div class="stage-fact stage-fact-wide"><span class="mono-label">LATEST COMPLETED RUN</span>
+      <div class="stage-fact stage-fact-wide"><span class="mono-label">Latest completed run</span>
         <b>${esc(r.id)} · ${esc(r.model_slug)} · ${r.iters} iters</b>
         <small>train ${Number(r.initial_train_loss).toFixed(3)} → ${Number(r.final_train_loss).toFixed(3)} · ${esc(r.verdict?.label || 'verdict pending')}</small></div>
       <div class="stage-actions">
@@ -230,7 +231,7 @@ function stageHtml(d, s) {
   return `${head('Bake the LoRA adapter into the base weights, then start a local OpenAI-compatible API protected by a generated key.')}
     <div class="stage-grid-2">
       <div class="stage-fact"><span class="mono-label">RUN ${esc(r.id)}</span><b>${fused ? 'Fused model ready' : 'Adapter ready to fuse'}</b><small>${fused ? esc(r.fused_path) : 'LoRA adapter is stored in data/adapters/' + esc(r.id)}</small></div>
-      <div class="stage-fact"><span class="mono-label">LOCAL API</span><b>${s.serve ? esc(s.serve.url) : 'Not serving yet'}</b><small>${s.serve ? 'Bearer key required on every request' : 'Starts on 127.0.0.1:8080 (or next free port)'}</small></div>
+      <div class="stage-fact"><span class="mono-label">Local API</span><b>${s.serve ? esc(s.serve.url) : 'Not serving yet'}</b><small>${s.serve ? 'Bearer key required on every request' : 'Starts on 127.0.0.1:8080 (or next free port)'}</small></div>
     </div>
     <div class="stage-actions">
       <a class="btn btn-primary" href="#/export/${esc(r.id)}">${icon('export', 14)} ${fused ? 'Open Export & Serve' : 'Fuse & serve this run'}</a>

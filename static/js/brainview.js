@@ -5,8 +5,8 @@
 const MODULES = ['q', 'k', 'v', 'o', 'gate', 'up', 'down'];
 const MODULE_FULL = { q: 'q_proj', k: 'k_proj', v: 'v_proj', o: 'o_proj', gate: 'gate_proj', up: 'up_proj', down: 'down_proj' };
 const COL = {
-  bg: '#111410', grid: 'rgba(138,144,133,0.07)', rail: 'rgba(138,144,133,0.11)',
-  text: '#8A9085', dim: '#646B61', lime: '#C8FF4D', amber: '#FFB454', edge: 'rgba(200,255,77,0.32)',
+  bg: '#12171C', grid: 'rgba(139, 150, 162,0.07)', rail: 'rgba(139, 150, 162,0.11)',
+  text: '#8B96A2', dim: '#67717C', lime: '#7FD4E8', amber: '#E6B56F', edge: 'rgba(127, 212, 232,0.32)',
 };
 
 function hexPath(ctx, x, y, r, rot = Math.PI / 6) {
@@ -158,7 +158,7 @@ export class BrainRenderer {
       const any = pos.get(`${layer}:q`);
       ctx.strokeStyle = COL.rail; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(pad.l - 16, Math.round(any.y) + 0.5); ctx.lineTo(w - pad.r + 14, Math.round(any.y) + 0.5); ctx.stroke();
-      ctx.strokeStyle = 'rgba(138,144,133,0.35)';
+      ctx.strokeStyle = 'rgba(139, 150, 162,0.35)';
       ctx.beginPath(); ctx.moveTo(pad.l - 22, Math.round(any.y) + 0.5); ctx.lineTo(pad.l - 16, Math.round(any.y) + 0.5); ctx.stroke();
       ctx.fillStyle = COL.text; ctx.textAlign = 'right';
       ctx.fillText(`L${layer}`, pad.l - 26, any.y);
@@ -172,12 +172,12 @@ export class BrainRenderer {
         const na = deltaMap.get(`${lo}:${mod}`)?.n ?? 0;
         const nb = deltaMap.get(`${hi}:${mod}`)?.n ?? 0;
         const avg = (na + nb) / 2;
-        ctx.strokeStyle = `rgba(200,255,77,${(0.10 + 0.34 * avg).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(127, 212, 232,${(0.10 + 0.34 * avg).toFixed(3)})`;
         ctx.lineWidth = 1 + 0.9 * avg;
         ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
         // tiny upward chevron at midpoint
         const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-        ctx.strokeStyle = `rgba(200,255,77,${(0.18 + 0.4 * avg).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(127, 212, 232,${(0.18 + 0.4 * avg).toFixed(3)})`;
         ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(mx - 2.5, my + 2.5); ctx.lineTo(mx, my); ctx.lineTo(mx + 2.5, my + 2.5); ctx.stroke();
       }
@@ -189,7 +189,7 @@ export class BrainRenderer {
       for (const chain of chains) {
         for (let i = 0; i < chain.length - 1; i++) {
           const a = pos.get(`${layer}:${chain[i]}`), b = pos.get(`${layer}:${chain[i + 1]}`);
-          ctx.strokeStyle = 'rgba(138,144,133,0.24)'; ctx.lineWidth = 1;
+          ctx.strokeStyle = 'rgba(139, 150, 162,0.24)'; ctx.lineWidth = 1;
           ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
         }
       }
@@ -199,16 +199,16 @@ export class BrainRenderer {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     MODULES.forEach((mod) => {
       const p = pos.get(`${layers[0]}:${mod}`);
-      ctx.fillStyle = mod === 'gate' || mod === 'down' ? '#A9B0A3' : '#8A9085';
+      ctx.fillStyle = mod === 'gate' || mod === 'down' ? '#ABB6C1' : '#8B96A2';
       ctx.font = '600 10.5px "JetBrains Mono", ui-monospace, monospace';
-      ctx.fillText(mod.toUpperCase(), p.x, 20);
-      ctx.fillStyle = 'rgba(138,144,133,0.5)';
+      ctx.fillText(mod, p.x, 20);
+      ctx.fillStyle = 'rgba(139, 150, 162,0.5)';
       ctx.fillRect(Math.round(p.x) - 0.5, 30, 1, 6);
     });
     ctx.fillStyle = COL.dim; ctx.font = '9px "JetBrains Mono", ui-monospace, monospace';
-    ctx.textAlign = 'left'; ctx.fillText('INPUT', pad.l - 46, h - 14);
-    ctx.textAlign = 'right'; ctx.fillText('OUTPUT', w - pad.r + 14, h - 14);
-    ctx.strokeStyle = 'rgba(138,144,133,0.4)'; ctx.lineWidth = 1;
+    ctx.textAlign = 'left'; ctx.fillText('Input', pad.l - 46, h - 14);
+    ctx.textAlign = 'right'; ctx.fillText('Output', w - pad.r + 14, h - 14);
+    ctx.strokeStyle = 'rgba(139, 150, 162,0.4)'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(pad.l, h - 14); ctx.lineTo(pad.l + 30, h - 14); ctx.moveTo(pad.l + 30, h - 14); ctx.lineTo(pad.l + 25, h - 17); ctx.moveTo(pad.l + 30, h - 14); ctx.lineTo(pad.l + 25, h - 11); ctx.stroke();
 
     // Nodes
@@ -227,27 +227,27 @@ export class BrainRenderer {
         if (d) {
           // flat technical hex node; no blur/glow
           hexPath(ctx, p.x, p.y, r);
-          ctx.fillStyle = lerpRgb([37, 46, 33], [200, 255, 77], 0.12 + 0.88 * n);
+          ctx.fillStyle = lerpRgb([32, 42, 48], [127, 212, 232], 0.12 + 0.88 * n);
           ctx.fill();
-          ctx.strokeStyle = isPeak ? COL.amber : `rgba(200,255,77,${(0.28 + 0.55 * n).toFixed(3)})`;
+          ctx.strokeStyle = isPeak ? COL.amber : `rgba(127, 212, 232,${(0.28 + 0.55 * n).toFixed(3)})`;
           ctx.lineWidth = isPeak ? 1.6 : 1;
           ctx.stroke();
           // inner tick: tiny core dot at high signal
           if (n > 0.55) {
             ctx.beginPath(); ctx.arc(p.x, p.y, 1.5, 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(14,15,13,0.78)'; ctx.fill();
+            ctx.fillStyle = 'rgba(13, 16, 20,0.78)'; ctx.fill();
           }
           if (isPeak) {
             hexPath(ctx, p.x, p.y, r + 4.5);
-            ctx.strokeStyle = 'rgba(255,180,84,0.6)'; ctx.lineWidth = 1; ctx.stroke();
+            ctx.strokeStyle = 'rgba(230, 181, 111,0.6)'; ctx.lineWidth = 1; ctx.stroke();
           }
           if (hovered) {
             hexPath(ctx, p.x, p.y, r + 7);
-            ctx.strokeStyle = '#ECEFE6'; ctx.lineWidth = 1.2; ctx.stroke();
+            ctx.strokeStyle = '#E8EDF2'; ctx.lineWidth = 1.2; ctx.stroke();
           }
         } else {
           ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-          ctx.fillStyle = '#23271F'; ctx.fill();
+          ctx.fillStyle = '#232A32'; ctx.fill();
         }
       }
     }
@@ -276,9 +276,9 @@ export class BrainRenderer {
     for (let x = 24; x < w; x += 24) { ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, h); ctx.stroke(); }
     for (let y = 24; y < h; y += 24) { ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(w, y + 0.5); ctx.stroke(); }
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#8A9085'; ctx.font = '600 12px "JetBrains Mono", ui-monospace, monospace';
-    ctx.fillText('WAITING FOR FIRST REAL CHECKPOINT', w / 2, h / 2 - 10);
-    ctx.fillStyle = '#646B61'; ctx.font = '10px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillStyle = '#8B96A2'; ctx.font = '600 12px "JetBrains Mono", ui-monospace, monospace';
+    ctx.fillText('Waiting for first real checkpoint', w / 2, h / 2 - 10);
+    ctx.fillStyle = '#67717C'; ctx.font = '10px "JetBrains Mono", ui-monospace, monospace';
     ctx.fillText('snapshots are read from real adapter weights as they are saved', w / 2, h / 2 + 12);
   }
 
@@ -389,11 +389,11 @@ export function confidenceStripHtml(brain, snap) {
       </div>
     </div>`;
   return `<div class="conf-head">
-      <div><span class="mono-label">CONFIDENCE STRIP</span><span class="conf-probe">“${escapeTok(brain.probe_prompt || '')}”</span></div>
+      <div><span class="mono-label">Confidence strip</span><span class="conf-probe">“${escapeTok(brain.probe_prompt || '')}”</span></div>
       <span class="mono-tag">top-5 next-token · step ${probSnap.step}${probSnap.step !== snap.step ? ` (latest probed)` : ''}</span>
     </div>
-    ${row('BASE', 'base', base)}
-    ${row('ADAPTER', 'adapter', adapter)}`;
+    ${row('Base', 'base', base)}
+    ${row('Adapter', 'adapter', adapter)}`;
 }
 
 function escapeTok(s) {

@@ -27,6 +27,8 @@ def main():
     ap.add_argument("--steps-per-report", type=int, default=5)
     ap.add_argument("--steps-per-eval", type=int, default=20)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--rank", type=int, default=8)
+    ap.add_argument("--grad-accumulation-steps", type=int, default=1)
     ap.add_argument("--resume-adapter-file", default=None)
     ap.add_argument("--mask-prompt", action="store_true", default=True)
     args = ap.parse_args()
@@ -58,6 +60,8 @@ def main():
         "mask_prompt": args.mask_prompt,
         "resume_adapter_file": args.resume_adapter_file,
         "report_to": None,
+        "grad_accumulation_steps": max(1, args.grad_accumulation_steps),
+        "lora_parameters": {"rank": max(1, args.rank), "dropout": 0.0, "scale": 20.0},
     })
     ns = SimpleNamespace(**cfg)
 

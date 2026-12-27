@@ -11,14 +11,14 @@ export function mount(el, ctxObj) {
   root.innerHTML = `
     <div class="page-head">
       <div>
-        <div class="eyebrow"><span class="eyebrow-rule"></span>RUN ARCHIVE</div>
+        <div class="eyebrow"><span class="eyebrow-rule"></span>Runs</div>
         <h1>Every burn, on record.</h1>
         <p class="lede">Each run keeps its real loss log, validation curve, adapter, checkpoints and brain snapshots on disk. Open any run to replay Loss and Brain exactly as they were recorded.</p>
       </div>
     </div>
     <div id="runs-stats" class="runs-stats"></div>
     <section class="panel runs-panel" aria-label="Runs">
-      <div class="panel-head"><span class="mono-label">ALL RUNS</span><span class="mono-tag" id="runs-count">0 RUNS</span></div>
+      <div class="panel-head"><span class="mono-label">All runs</span><span class="mono-tag" id="runs-count">0 runs</span></div>
       <div id="runs-body"></div>
     </section>`;
 
@@ -28,7 +28,7 @@ export function mount(el, ctxObj) {
 
 function statusChip(status) {
   const map = { running: 'status-running', done: 'status-done', failed: 'status-failed', stopped: 'status-stopped', queued: 'status-queued' };
-  return `<span class="status-chip ${map[status] || ''}"><i></i>${esc(String(status || '').toUpperCase())}</span>`;
+  return `<span class="status-chip ${map[status] || ''}"><i></i>${esc(String(status || 'unknown').replace(/^./, ch => ch.toUpperCase()))}</span>`;
 }
 
 function render(s) {
@@ -45,12 +45,12 @@ function render(s) {
   const fused = runs.filter(r => r.fused_path).length;
   const best = done.filter(r => typeof r.final_train_loss === 'number').sort((a, b) => a.final_train_loss - b.final_train_loss)[0];
   root.querySelector('#runs-stats').innerHTML = `
-    <div class="run-stat"><span class="mono-label">TOTAL RUNS</span><b>${String(runs.length).padStart(2, '0')}</b><small>${runs.filter(r => r.status === 'failed').length} failed · ${runs.filter(r => r.status === 'stopped').length} stopped</small></div>
-    <div class="run-stat"><span class="mono-label">COMPLETED</span><b class="lime">${String(done.length).padStart(2, '0')}</b><small>with verdict + adapter</small></div>
-    <div class="run-stat"><span class="mono-label">BEST FINAL TRAIN LOSS</span><b>${best ? fmtLoss(best.final_train_loss) : '—'}</b><small>${best ? esc(best.id) + ' · ' + esc(best.model_slug) : 'no completed run yet'}</small></div>
-    <div class="run-stat"><span class="mono-label">FUSED MODELS</span><b class="amber">${String(fused).padStart(2, '0')}</b><small>ready for local API</small></div>`;
+    <div class="run-stat"><span class="mono-label">Total runs</span><b>${String(runs.length).padStart(2, '0')}</b><small>${runs.filter(r => r.status === 'failed').length} failed · ${runs.filter(r => r.status === 'stopped').length} stopped</small></div>
+    <div class="run-stat"><span class="mono-label">Completed</span><b class="lime">${String(done.length).padStart(2, '0')}</b><small>with verdict + adapter</small></div>
+    <div class="run-stat"><span class="mono-label">Best final train loss</span><b>${best ? fmtLoss(best.final_train_loss) : '—'}</b><small>${best ? esc(best.id) + ' · ' + esc(best.model_slug) : 'no completed run yet'}</small></div>
+    <div class="run-stat"><span class="mono-label">Fused models</span><b class="amber">${String(fused).padStart(2, '0')}</b><small>ready for local API</small></div>`;
 
-  root.querySelector('#runs-count').textContent = `${runs.length} RUN${runs.length === 1 ? '' : 'S'}`;
+  root.querySelector('#runs-count').textContent = `${runs.length} run${runs.length === 1 ? '' : 's'}`;
   const body = root.querySelector('#runs-body');
   if (!runs.length) {
     body.innerHTML = `<div class="empty">
@@ -66,7 +66,7 @@ function render(s) {
   const serveRef = s.serve?.ref || '';
   body.innerHTML = `<div class="table-wrap"><table class="data-table runs-table">
     <thead><tr>
-      <th>RUN</th><th>SETUP</th><th>LOSS (TRAIN)</th><th>VERDICT</th><th>TIME</th><th class="right">ACTIONS</th>
+      <th>Run</th><th>Setup</th><th>Loss (train)</th><th>Verdict</th><th>Time</th><th class="right">Actions</th>
     </tr></thead>
     <tbody>${runs.map(r => {
       const v = r.verdict || {};
