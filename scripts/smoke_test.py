@@ -432,9 +432,11 @@ def check_refine(client, run, cleanup_runs):
     say(True, "refine/continue training started", f"{child_id} · resumed_from {run['id']} · +10 iters")
     r2 = poll_run(client, child_id)
     say(r2.get("status") == "done", "refined run finished", f"{r2.get('duration_s')}s · status {r2.get('status')}")
-    say(r2.get("resumed_from") == run["id"] and str(r2.get("resumed_from_step")) == str(((run.get("metrics") or {}).get("best_checkpoint") or {}).get("step")),
-        "refined run is linked to the source checkpoint",
-        f"resumed_from={r2.get('resumed_from')} step={r2.get('resumed_from_step')} · iters={r2.get('iters')}")
+    saved = run.get("checkpoints_saved") or []
+    expected_step = max((c["step"] for c in saved), default=int((run.get("config") or {}).get("iters") or 0))
+    say(r2.get("resumed_from") == run["id"] and str(r2.get("resumed_from_step")) == str(expected_step),
+        "refined run is linked to the latest saved checkpoint",
+        f"resumed_from={r2.get('resumed_from')} step={r2.get('resumed_from_step')} (latest={expected_step}) · iters={r2.get('iters')}")
     say(bool((r2.get("metrics") or {}).get("train")), "refined run logged real loss",
         f"{len((r2.get('metrics') or {}).get('train') or [])} points")
     return r2

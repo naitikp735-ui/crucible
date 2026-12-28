@@ -32,6 +32,18 @@ const ICONS = {
   spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5.5l3.5 2"/>',
   chip: '<rect x="6" y="6" width="12" height="12" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/>',
+  edit: '<path d="M4 20h4l10-10-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.4 3.8 5.2 3.8 8.5s-1.3 6.1-3.8 8.5c-2.5-2.4-3.8-5.2-3.8-8.5S9.5 5.9 12 3.5Z"/>',
+  file: '<path d="M6 3.5h8l4 4v13H6v-17Z"/><path d="M14 3.5v4h4"/><path d="M9 12h6M9 15.5h6"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
+  wand: '<path d="m5 19 9-9"/><path d="m12 5 1.5 3.5L17 10l-3.5 1.5L12 15l-1.5-3.5L7 10l3.5-1.5L12 5Z"/><path d="M18.5 15.5 19 17l1.5.5L19 18l-.5 1.5L18 18l-1.5-.5L18 17l.5-1.5Z"/>',
+  flask: '<path d="M9 3.5h6"/><path d="M10 3.5v6L5 19a1.5 1.5 0 0 0 1.4 2h11.2A1.5 1.5 0 0 0 19 19l-5-9.5v-6"/><path d="M7.5 14h9"/>',
+  eye: '<path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/>',
+  send: '<path d="M4 12 20 4l-5 16-4-7-7-1Z"/>',
+  dots: '<circle cx="5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.3" fill="currentColor" stroke="none"/>',
+  server: '<rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M7.5 7h.01M7.5 17h.01"/>',
 };
 
 export function icon(name, size = 18, cls = '') {
@@ -98,9 +110,67 @@ export function timeAgo(ts) {
 
 export function fmtBytes(n) {
   if (n === null || n === undefined) return '—';
-  if (n < 1024) return `${n} B`;
-  if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1048576).toFixed(2)} MB`;
+  const v = Number(n);
+  if (!isFinite(v)) return '—';
+  if (v < 1024) return `${v} B`;
+  if (v < 1048576) return `${(v / 1024).toFixed(1)} KB`;
+  if (v < 1073741824) return `${(v / 1048576).toFixed(1)} MB`;
+  return `${(v / 1073741824).toFixed(2)} GB`;
+}
+
+// Help dot: "?" beside a setting. Popover shows what it does, safe value, when to change.
+export function helpDot(key, help, label = '') {
+  const item = (help || {})[key];
+  if (!item) return '';
+  const a = esc;
+  return `<button type="button" class="help-dot" data-help-dot aria-label="Help: ${a(label || key)}" aria-expanded="false"
+    data-help-title="${a(label || key)}" data-help-what="${a(item.what || '')}"
+    data-help-safe="${a(item.safe || '')}" data-help-when="${a(item.when || '')}">?</button>`;
+}
+
+let helpPop = null;
+let helpAnchor = null;
+let helpOpenedAt = 0;
+function closeHelpDot() {
+  if (helpPop) { helpPop.remove(); helpPop = null; }
+  if (helpAnchor) { helpAnchor.setAttribute('aria-expanded', 'false'); helpAnchor = null; }
+}
+export function initHelpDots() {
+  if (window.__crucibleHelpDots) return;
+  window.__crucibleHelpDots = true;
+  document.addEventListener('click', e => {
+    const btn = e.target.closest('[data-help-dot]');
+    if (!btn) { closeHelpDot(); return; }
+    e.preventDefault();
+    e.stopPropagation();
+    if (helpAnchor === btn) { closeHelpDot(); return; }
+    closeHelpDot();
+    helpAnchor = btn;
+    helpOpenedAt = performance.now();
+    btn.setAttribute('aria-expanded', 'true');
+    helpPop = document.createElement('div');
+    helpPop.className = 'help-pop';
+    helpPop.setAttribute('role', 'dialog');
+    helpPop.innerHTML = `<strong>${esc(btn.dataset.helpTitle || '')}</strong>
+      <div class="help-pop-row"><span>What it does</span><p>${esc(btn.dataset.helpWhat || '')}</p></div>
+      <div class="help-pop-row"><span>Safe value</span><p>${esc(btn.dataset.helpSafe || '')}</p></div>
+      <div class="help-pop-row"><span>When to change</span><p>${esc(btn.dataset.helpWhen || '')}</p></div>`;
+    document.body.appendChild(helpPop);
+    const r = btn.getBoundingClientRect();
+    const pw = Math.min(300, window.innerWidth - 24);
+    helpPop.style.width = `${pw}px`;
+    let left = r.left - 8;
+    if (left + pw > window.innerWidth - 12) left = window.innerWidth - pw - 12;
+    helpPop.style.left = `${Math.max(12, left)}px`;
+    const ph = helpPop.offsetHeight;
+    let top = r.bottom + 8;
+    if (top + ph > window.innerHeight - 12) top = Math.max(12, r.top - ph - 8);
+    helpPop.style.top = `${top}px`;
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeHelpDot(); });
+  window.addEventListener('scroll', () => {
+    if (performance.now() - helpOpenedAt > 250) closeHelpDot();
+  }, true);
 }
 
 export function toast(message, kind = 'info', title = '') {

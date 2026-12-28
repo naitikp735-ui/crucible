@@ -1,0 +1,16 @@
+#!/bin/bash
+# Crucible command: starts the app and opens http://127.0.0.1:7860
+set -euo pipefail
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" >/dev/null 2>&1 && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+APP_DIR="$(cd -P "$(dirname "$SOURCE")/.." >/dev/null 2>&1 && pwd)"
+if [ ! -x "$APP_DIR/.venv/bin/python" ]; then
+  echo "Crucible environment is missing. Re-run the installer or ./run.sh first." >&2
+  exit 1
+fi
+cd "$APP_DIR"
+exec "$APP_DIR/.venv/bin/python" -m app.cli "$@"

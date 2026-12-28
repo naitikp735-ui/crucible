@@ -1,4 +1,6 @@
-// Playground: stream chat against a base model, a trained adapter or a fused model.
+// Playground: stream chat against a base model, trained adapter or fused model.
+// Thumbs-up and edited answers are saved to the backend as feedback and can be
+// exported as a new training file (or preference pairs) from Data → Feedback.
 import { api, getWizard, setWizard, streamChat } from '../api.js';
 import { icon, esc, toast, copyText, spinner, fmtNum } from '../ui.js';
 
@@ -7,7 +9,6 @@ const SUGGESTIONS = [
   'Cement ka bag kitne ka hai?',
   'Explain LoRA in one sentence.',
 ];
-const FEEDBACK_KEY = 'crucible.feedback.v1';
 
 let root = null;
 let ctx = null;
@@ -19,18 +20,18 @@ let streaming = false;
 let abortCtrl = null;
 let optsSig = '';
 let stateRef = null;
+let savingIdx = null;
 
 export function mount(el, context, params) {
   ctx = context; root = el; paramsRef = params || {};
-  threads = {}; modelKey = ''; optsSig = ''; streaming = false; abortCtrl = null;
+  threads = {}; modelKey = ''; optsSig = ''; streaming = false; abortCtrl = null; savingIdx = null;
   root.innerHTML = `
     <div class="page-head">
       <div>
-        <div class="eyebrow"><span class="eyebrow-rule"></span>Playground</div>
-        <h1>Ask it anything.</h1>
-        <p class="lede">Stream a reply from the base model, a trained adapter, or a fused model. Responses are generated token-by-token on this Mac.</p>
+        <div class="eyebrow">Playground</div>
+        <h2 class="page-title">Ask it anything</h2>
+        <p class="lede">Stream a reply from the base model, a trained adapter or a fused model. Thumbs-up and edited answers are saved as feedback you can turn into a new training file in Data → Feedback.</p>
       </div>
-      <div class="head-stats"><div class="stat-inline"><span class="mono-label">Stage 02</span><b id="pg-stage-state">—</b></div></div>
     </div>
     <div class="chat-layout">
       <section class="panel chat-panel" aria-label="Chat">
@@ -53,7 +54,7 @@ export function mount(el, context, params) {
         </form>
       </section>
       <aside class="panel chat-controls" aria-label="Generation settings">
-        <div class="panel-head"><span class="mono-label">Generation</span><span class="mono-tag">Local</span></div>
+        <div class="panel-head"><span class="section-label">Generation</span><span class="mono-tag">Local</span></div>
         <div class="panel-body chat-controls-body">
           <div class="field">
             <label for="pg-model">Model</label>
@@ -72,13 +73,10 @@ export function mount(el, context, params) {
           </div>
           <div class="field">
             <label for="pg-system">System prompt <span class="label-hint">optional</span></label>
-            <textarea class="textarea" id="pg-system" rows="3" placeholder="e.g. You are a helpful hardware shop assistant."></textarea>
+            <textarea class="textarea" id="pg-system" rows="3" placeholder="e.g. You are a helpful hardware shop assistant.">${esc(settings.systemPrompt)}</textarea>
           </div>
-          <div class="side-note">
-            <span class="mono-label">Stage 02 · Base check</span>
-            <p id="pg-stage-note">Send one message with a base model to clear the Chat stage.</p>
-          </div>
-          <a class="btn btn-ghost btn-sm btn-block" href="#/datasets">${icon('data', 13)} Next: pick data ${icon('arrow', 13)}</a>
+          <div class="notice notice-info" id="pg-stage-note">Send one message with a base model to sanity-check it before training.</div>
+          <a class="btn btn-ghost btn-sm btn-block" href="#/datasets">${icon('data', 13)} Data &amp; feedback ${icon('arrow', 13)}</a>
         </div>
       </aside>
     </div>`;
@@ -106,6 +104,7 @@ export function mount(el, context, params) {
   root.querySelector('#pg-maxtok').addEventListener('change', e => { settings.maxTokens = Number(e.target.value); });
   root.querySelector('#pg-system').addEventListener('input', e => { settings.systemPrompt = e.target.value; });
   root.querySelector('#pg-messages').addEventListener('click', onMessageClick);
+  root.querySelector('#pg-messages').addEventListener('input', onMessageInput);
 
   return { update: s => { if (s) { stateRef = s; render(s); } }, destroy: () => { abortCtrl?.abort(); root = null; } };
 }
@@ -144,7 +143,9 @@ function render(s) {
   if (sig !== optsSig) {
     optsSig = sig;
     const groups = [...new Set(opts.map(o => o.group))];
-    select.innerHTML = groups.map(g => `<optgroup label="${esc(g)}">${opts.filter(o => o.group === g).map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}</optgroup>`).join('');
+    select.innerHTML = groups.length
+      ? groups.map(g => `<optgroup label="${esc(g)}">${opts.filter(o => o.group === g).map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}</optgroup>`).join('')
+      : '<option value="">No models available</option>';
     const wantedFromParams = paramsRef.model && opts.some(o => o.value === `model:${paramsRef.model}`) ? `model:${paramsRef.model}` : null;
     paramsRef.model = null;
     if (wantedFromParams) modelKey = wantedFromParams;
@@ -173,13 +174,11 @@ function syncModelMeta(s) {
   const wiz = getWizard();
   const baseSlug = modelKey.startsWith('model:') ? modelKey.slice(6) : null;
   const checked = !!(baseSlug && wiz.chatChecked?.[baseSlug]);
-  const st = root.querySelector('#pg-stage-state');
-  if (st) st.textContent = checked ? 'Chat cleared' : 'Not tested';
   const note = root.querySelector('#pg-stage-note');
   if (note) {
     note.textContent = baseSlug
-      ? (checked ? 'Base model tested. Stage 02 is cleared — continue to data when ready.' : 'Send one message with this base model to clear the Chat stage.')
-      : 'Adapter and fused replies do not clear the stage. Switch to a base model to compare.';
+      ? (checked ? 'Base model tested. You can now compare an adapter or continue to Data.' : 'Send one message with this base model to sanity-check it before training.')
+      : 'Adapter and fused replies do not clear the base-model check. Switch to a base model to compare before training.';
   }
 }
 
@@ -203,7 +202,7 @@ function renderMessages() {
     empty.className = 'chat-empty';
     empty.innerHTML = `<div class="chat-empty-mark">${icon('chat', 24)}</div>
       <h3>Fresh context. Zero tokens.</h3>
-      <p>Ask the base model something before training — then compare the adapter's answer later.</p>
+      <p>Ask the base model something before training, then compare the trained model's answer later.</p>
       <div class="suggestions">${SUGGESTIONS.map(q => `<button type="button" class="suggestion" data-suggest="${esc(q)}">${esc(q)}</button>`).join('')}</div>`;
     box.appendChild(empty);
     empty.querySelectorAll('[data-suggest]').forEach(b => b.addEventListener('click', () => {
@@ -240,21 +239,46 @@ function messageEl(m, index) {
   meta.appendChild(info);
   row.appendChild(meta);
 
+  const editing = !!m.editing && m.role === 'assistant';
+  if (editing) {
+    const box = document.createElement('div');
+    box.className = 'edit-box';
+    const ta = document.createElement('textarea');
+    ta.className = 'textarea';
+    ta.dataset.editDraft = String(index);
+    ta.value = m.editDraft ?? (m.edited || m.content || '');
+    ta.setAttribute('aria-label', 'Edit answer');
+    box.appendChild(ta);
+    const actions = document.createElement('div');
+    actions.className = 'fb-row';
+    const busy = savingIdx === index;
+    actions.innerHTML = `
+      <button type="button" class="btn btn-primary btn-sm" data-edit-save="${index}" ${busy ? 'disabled' : ''}>${busy ? spinner('Saving…') : `${icon('check', 13)} Save as training answer`}</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-edit-cancel="${index}" ${busy ? 'disabled' : ''}>Cancel</button>
+      <span class="fb-note">Your edited answer is saved as feedback, not used for training until you export it.</span>`;
+    box.appendChild(actions);
+    row.appendChild(box);
+    return row;
+  }
+
   const body = document.createElement('div');
   body.className = 'msg-text';
-  body.textContent = m.content || '';
+  body.textContent = (m.edited || m.content) || '';
   if (m.streaming) body.classList.add('streaming');
   if (m.role === 'assistant' && !m.content && m.streaming) body.innerHTML = '<span class="thinking"><i></i><i></i><i></i></span>';
   row.appendChild(body);
 
-  if (m.role === 'assistant' && !m.streaming && m.content) {
+  if (m.role === 'assistant' && !m.streaming && (m.content || m.edited) && !m.error) {
     const tools = document.createElement('div');
-    tools.className = 'msg-tools';
+    tools.className = 'fb-row';
+    const upActive = m.feedback === 'up';
     tools.innerHTML = `
-      <button type="button" class="fb-btn ${m.feedback === 'up' ? 'active' : ''}" data-feedback="up" aria-pressed="${m.feedback === 'up'}" aria-label="Good response" title="Good response">${icon('thumbUp', 14)}</button>
-      <button type="button" class="fb-btn ${m.feedback === 'down' ? 'active down' : ''}" data-feedback="down" aria-pressed="${m.feedback === 'down'}" aria-label="Bad response" title="Bad response">${icon('thumbDown', 14)}</button>
+      <button type="button" class="fb-btn ${upActive ? 'active' : ''}" data-feedback="up" aria-pressed="${upActive}" aria-label="${upActive ? 'Remove thumbs-up' : 'Good answer — save as training feedback'}" title="${upActive ? 'Remove thumbs-up' : 'Good answer — save as feedback'}">${icon('thumbUp', 14)}</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-edit="${index}" title="Rewrite this answer and save the edit as feedback">${icon('edit', 12)} ${m.edited ? 'Edit again' : 'Edit answer'}</button>
       <button type="button" class="fb-btn" data-copy-reply aria-label="Copy response" title="Copy response">${icon('copy', 13)}</button>
-      ${m.feedback ? `<span class="fb-note">saved locally</span>` : ''}`;
+      ${m.edited ? '<span class="tag tag-lime">Edited answer saved</span>' : ''}
+      ${upActive ? '<span class="tag tag-lime">Thumbs-up saved</span>' : ''}
+      ${(m.edited || upActive) ? '<a class="fb-note" href="#/datasets">Export as training file in Data → Feedback</a>' : ''}`;
     row.appendChild(tools);
   }
   if (m.error) {
@@ -275,6 +299,14 @@ function scrollBottom(force = false) {
   if (force || near) box.scrollTop = box.scrollHeight;
 }
 
+function onMessageInput(e) {
+  const ta = e.target.closest('[data-edit-draft]');
+  if (!ta) return;
+  const idx = Number(ta.dataset.editDraft);
+  const m = loadThread()[idx];
+  if (m) m.editDraft = ta.value;
+}
+
 async function onMessageClick(e) {
   const box = root.querySelector('#pg-messages');
   const row = e.target.closest('.msg');
@@ -286,32 +318,88 @@ async function onMessageClick(e) {
 
   const fb = e.target.closest('[data-feedback]');
   if (fb) {
-    if (!m.content) return;
-    const val = fb.dataset.feedback;
-    m.feedback = m.feedback === val ? null : val;
-    saveFeedback(m);
-    row.replaceWith(messageEl(m, idx));
-    if (m.feedback) toast(m.feedback === 'up' ? 'Marked as a good reply.' : 'Marked as a bad reply.', 'success', 'Feedback saved locally');
+    if (!m.content || savingIdx !== null) return;
+    savingIdx = idx; renderMessages();
+    try {
+      if (m.feedback === 'up') {
+        if (m.feedbackId) await api(`/api/feedback/${encodeURIComponent(m.feedbackId)}`, { method: 'DELETE' });
+        m.feedback = null; m.feedbackId = null;
+        toast('Thumbs-up removed.', 'info');
+      } else {
+        const payload = feedbackBase(m);
+        payload.kind = 'up';
+        const res = await api('/api/feedback', { method: 'POST', body: payload });
+        m.feedback = 'up'; m.feedbackId = res.id;
+        toast('Saved as training feedback. Export it from Data → Feedback.', 'success', 'Thumbs-up saved');
+      }
+      ctx?.refresh?.(true);
+    } catch (err) {
+      toast(err.message, 'error', 'Feedback not saved');
+    } finally {
+      savingIdx = null;
+      if (root) renderMessages();
+    }
     return;
   }
+
+  const editBtn = e.target.closest('[data-edit]');
+  if (editBtn) {
+    m.editing = true;
+    m.editDraft = m.edited || m.content || '';
+    renderMessages();
+    const ta = root.querySelector(`[data-edit-draft="${idx}"]`);
+    if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+    return;
+  }
+  const cancelBtn = e.target.closest('[data-edit-cancel]');
+  if (cancelBtn) {
+    m.editing = false; m.editDraft = undefined;
+    renderMessages();
+    return;
+  }
+  const saveBtn = e.target.closest('[data-edit-save]');
+  if (saveBtn) {
+    if (savingIdx !== null) return;
+    const draft = (root.querySelector(`[data-edit-draft="${idx}"]`)?.value || '').trim();
+    if (!draft) { toast('The edited answer cannot be empty.', 'error'); return; }
+    savingIdx = idx;
+    m.editDraft = draft;
+    renderMessages();
+    try {
+      if (m.editedId) {
+        try { await api(`/api/feedback/${encodeURIComponent(m.editedId)}`, { method: 'DELETE' }); } catch { /* old row already gone */ }
+        m.editedId = null;
+      }
+      const payload = feedbackBase(m);
+      payload.kind = 'edited';
+      payload.edited = draft;
+      const res = await api('/api/feedback', { method: 'POST', body: payload });
+      m.edited = draft; m.editedId = res.id; m.editing = false; m.editDraft = undefined;
+      toast('Edited answer saved as training feedback.', 'success', 'Edit saved');
+      ctx?.refresh?.(true);
+    } catch (err) {
+      toast(err.message, 'error', 'Edit not saved');
+    } finally {
+      savingIdx = null;
+      if (root) renderMessages();
+    }
+    return;
+  }
+
   const copyBtn = e.target.closest('[data-copy-reply]');
-  if (copyBtn) copyText(m.content, 'Reply copied');
+  if (copyBtn) copyText(m.edited || m.content, 'Reply copied');
 }
 
-function saveFeedback(m) {
-  try {
-    const arr = JSON.parse(localStorage.getItem(FEEDBACK_KEY) || '[]');
-    const model = resolveModel(modelKey);
-    if (m.feedback) {
-      arr.push({ rating: m.feedback, prompt: m.prompt || '', reply: m.content, model, ts: Date.now() });
-    } else {
-      // remove latest matching entry for this reply
-      for (let i = arr.length - 1; i >= 0; i--) {
-        if (arr[i].reply === m.content && arr[i].prompt === (m.prompt || '')) { arr.splice(i, 1); break; }
-      }
-    }
-    localStorage.setItem(FEEDBACK_KEY, JSON.stringify(arr.slice(-200)));
-  } catch { /* ignore storage errors */ }
+function feedbackBase(m) {
+  const model = resolveModel(modelKey);
+  const runId = (model.kind === 'run' || model.kind === 'fused') ? model.ref : '';
+  return {
+    run_id: runId,
+    model_ref: modelKey,
+    prompt: m.prompt || '',
+    response: m.content || '',
+    system_prompt: settings.systemPrompt.trim(),
+  };
 }
 
 async function send() {
@@ -338,7 +426,7 @@ async function send() {
 
   const history = [];
   if (settings.systemPrompt.trim()) history.push({ role: 'system', content: settings.systemPrompt.trim() });
-  msgs.slice(0, -1).slice(-20).forEach(m => { if (m.content) history.push({ role: m.role, content: m.content }); });
+  msgs.slice(0, -1).slice(-20).forEach(m => { const c = m.edited || m.content; if (c) history.push({ role: m.role, content: c }); });
 
   const idx = msgs.length - 1;
   const row = root.querySelector(`.msg[data-index="${idx}"] .msg-text`);

@@ -3,6 +3,7 @@ import csv
 import io
 import json
 import random
+import re
 
 PROMPT_KEYS = ("prompt", "question", "instruction", "input")
 COMPLETION_KEYS = ("completion", "answer", "output", "response")
@@ -21,8 +22,32 @@ def _valid_message(m):
     )
 
 
+def _check_roles(messages):
+    """Validate chat turn order: optional leading system, then user/assistant alternating, ending assistant."""
+    seen_system = False
+    started = False
+    expect = "user"
+    for m in messages:
+        role = m["role"]
+        if role == "system":
+            if seen_system or started:
+                return False
+            seen_system = True
+            continue
+        if not started:
+            if role != "user":
+                return False
+            started = True
+            expect = "assistant"
+            continue
+        if role != expect:
+            return False
+        expect = "user" if role == "assistant" else "assistant"
+    return started and expect == "user"
+
+
 def _normalize_obj(obj):
-    """Return (messages, state) where state is 'ok' | 'empty' | 'invalid'."""
+    """Return (example, state) where state is 'ok' | 'empty' | 'invalid'."""
     if not isinstance(obj, dict):
         return None, "invalid"
     msgs = obj.get("messages")
@@ -39,10 +64,21 @@ def _normalize_obj(obj):
             cleaned.append({"role": m["role"], "content": content})
         if empty:
             return None, "empty"
-        roles = {m["role"] for m in cleaned}
-        if "user" not in roles or "assistant" not in roles:
+        if not _check_roles(cleaned):
             return None, "invalid"
-        return cleaned, "ok"
+        return {"messages": cleaned}, "ok"
+    # Preference pair (used by ORPO / DPO): prompt + chosen + rejected.
+    prompt = _clean(obj.get("prompt") if obj.get("prompt") is not None else obj.get("question"))
+    chosen, rejected = _clean(obj.get("chosen")), _clean(obj.get("rejected"))
+    if chosen or rejected:
+        if not prompt or not chosen or not rejected:
+            return None, "empty"
+        system = next((_clean(obj.get(k)) for k in SYSTEM_KEYS if _clean(obj.get(k))), "")
+        head = [{"role": "system", "content": system}] if system else []
+        example = {"messages": head + [{"role": "user", "content": prompt},
+                                       {"role": "assistant", "content": chosen}],
+                   "rejected": rejected, "preference": True}
+        return example, "ok"
     # prompt/completion style pairs (skip prompt/completion overlapping output/answer keys)
     for pk in PROMPT_KEYS:
         if pk not in obj:
@@ -59,12 +95,12 @@ def _normalize_obj(obj):
                 extra = [{"role": "user", "content": f"{p}\n{_clean(obj.get('input'))}"}]
             else:
                 extra = [{"role": "user", "content": p}]
-            return head + extra + [{"role": "assistant", "content": c}], "ok"
+            return {"messages": head + extra + [{"role": "assistant", "content": c}]}, "ok"
     return None, "invalid"
 
 
-def _canonical(messages):
-    return json.dumps(messages, ensure_ascii=False, sort_keys=True)
+def _canonical(example):
+    return json.dumps(example, ensure_ascii=False, sort_keys=True)
 
 
 def parse_dataset_text(text, filename="", prompt_col=None, completion_col=None, system_col=None):
@@ -73,27 +109,37 @@ def parse_dataset_text(text, filename="", prompt_col=None, completion_col=None, 
         prompt_col and completion_col and not filename.lower().endswith(".jsonl")
     )
     examples, seen = [], set()
-    report = {"total": 0, "valid": 0, "with_system": 0, "dropped_empty": 0,
-              "dropped_invalid": 0, "dropped_duplicates": 0}
+    report = {"total": 0, "valid": 0, "with_system": 0, "multi_turn": 0,
+              "preference_rows": 0, "turns_total": 0, "max_turns": 0,
+              "dropped_empty": 0, "dropped_invalid": 0, "dropped_duplicates": 0}
 
     def add(obj):
         report["total"] += 1
-        messages, state = _normalize_obj(obj)
+        example, state = _normalize_obj(obj)
         if state == "empty":
             report["dropped_empty"] += 1
             return
         if state != "ok":
             report["dropped_invalid"] += 1
             return
-        key = _canonical(messages)
+        key = _canonical(example)
         if key in seen:
             report["dropped_duplicates"] += 1
             return
         seen.add(key)
-        examples.append({"messages": messages})
+        examples.append(example)
         report["valid"] += 1
-        if any(m["role"] == "system" for m in messages):
+        msgs = example["messages"]
+        user_turns = sum(1 for m in msgs if m["role"] == "user")
+        assistant_turns = sum(1 for m in msgs if m["role"] == "assistant")
+        report["turns_total"] += user_turns + assistant_turns
+        report["max_turns"] = max(report["max_turns"], user_turns + assistant_turns)
+        if any(m["role"] == "system" for m in msgs):
             report["with_system"] += 1
+        if user_turns > 1 and assistant_turns > 1:
+            report["multi_turn"] += 1
+        if example.get("rejected"):
+            report["preference_rows"] += 1
 
     if is_csv:
         reader = csv.DictReader(io.StringIO(text))
@@ -107,6 +153,9 @@ def parse_dataset_text(text, filename="", prompt_col=None, completion_col=None, 
                         break
                 if pcol:
                     break
+        rej_col = None
+        if not (pcol and ccol) and {"prompt", "chosen", "rejected"} <= set(cols):
+            pcol, ccol, rej_col = "prompt", "chosen", "rejected"
         if not (pcol and ccol):
             raise ValueError("CSV needs a prompt/question column and a completion/answer column")
         scol = system_col
@@ -115,12 +164,27 @@ def parse_dataset_text(text, filename="", prompt_col=None, completion_col=None, 
                 raise ValueError(f"CSV system column '{scol}' not found")
         else:
             scol = next((k for k in SYSTEM_KEYS if k in cols), None)
+        if rej_col is None and {"prompt", "chosen", "rejected"} <= set(cols) and pcol == "prompt":
+            ccol, rej_col = "chosen", "rejected"
         for row in reader:
             obj = {pcol: row.get(pcol), ccol: row.get(ccol)}
             if scol:
                 obj["system"] = row.get(scol)
+            if rej_col:
+                obj["rejected"] = row.get(rej_col)
             add(obj)
     else:
+        # Accept a pasted JSON array of conversations as well as JSONL.
+        stripped = text.strip()
+        if stripped.startswith("["):
+            try:
+                arr = json.loads(stripped)
+                if isinstance(arr, list):
+                    for obj in arr:
+                        add(obj)
+                    return examples, report
+            except json.JSONDecodeError:
+                pass
         for line in text.splitlines():
             if not line.strip():
                 continue
@@ -160,12 +224,39 @@ def count_tokens(messages, tokenizer):
 
 
 def _sample_preview(example):
-    masked = "\n".join(f"{m['role']}: {m['content']}" for m in example["messages"]
-                       if m["role"] != "assistant")
-    trained = "\n".join(f"{m['role']}: {m['content']}" for m in example["messages"]
-                        if m["role"] == "assistant")
-    system = next((m["content"] for m in example["messages"] if m["role"] == "system"), "")
-    return {"masked": masked, "trained": trained, "system": system}
+    """Truthful preview of what the installed mlx-lm ChatDataset trains and masks.
+
+    With mask_prompt=True (which Crucible always uses), ChatDataset masks every
+    turn before the final assistant message. For multi-turn rows that means
+    earlier assistant replies are masked too, not trained.
+    """
+    msgs = example["messages"]
+    assistant_idxs = [i for i, m in enumerate(msgs) if m["role"] == "assistant"]
+    trained_idx = assistant_idxs[-1] if assistant_idxs else -1
+    segments = [{"role": m["role"], "content": m["content"],
+                 "trained": i == trained_idx, "masked": i != trained_idx}
+                for i, m in enumerate(msgs)]
+    # Only the final assistant message is trained; everything before it is masked.
+    masked = "\n".join(f"{m['role']}: {m['content']}" for i, m in enumerate(msgs)
+                       if i < trained_idx)
+    trained = "\n".join(f"{m['role']}: {m['content']}" for i, m in enumerate(msgs) if i == trained_idx)
+    system = next((m["content"] for m in msgs if m["role"] == "system"), "")
+    user_turns = sum(1 for m in msgs if m["role"] == "user")
+    multi = user_turns > 1 and len(assistant_idxs) > 1
+    out = {
+        "masked": masked, "trained": trained, "system": system,
+        "messages": segments, "turns": len([m for m in msgs if m["role"] != "system"]),
+        "multi_turn": multi, "preference": bool(example.get("rejected")),
+    }
+    if example.get("rejected"):
+        out["rejected"] = example["rejected"]
+        out["note"] = "Preference row: chosen answer is trained, rejected answer is used as the negative by ORPO/DPO."
+    elif multi:
+        out["note"] = ("Multi-turn row: the installed mlx-lm trainer masks all turns except the final "
+                       "assistant reply. Earlier questions and answers give context but are not trained.")
+    else:
+        out["note"] = "Prompt tokens are masked; only the final assistant answer is trained."
+    return out
 
 
 def plan_dataset(examples, tokenizer, max_seq_length, valid_ratio=0.1, seed=0, max_samples=3):
@@ -178,6 +269,7 @@ def plan_dataset(examples, tokenizer, max_seq_length, valid_ratio=0.1, seed=0, m
             used.append(e)
     train, valid = split_examples(used, valid_ratio=valid_ratio, seed=seed)
     samples = [_sample_preview(e) for e in used[:max_samples]]
+    user_turns = [sum(1 for m in e["messages"] if m["role"] == "user") for e in used]
     stats = {
         "rows_in": len(examples),
         "used": len(used),
@@ -186,5 +278,96 @@ def plan_dataset(examples, tokenizer, max_seq_length, valid_ratio=0.1, seed=0, m
         "valid_rows": len(valid),
         "with_system": sum(1 for e in used
                            if any(m["role"] == "system" for m in e["messages"])),
+        "multi_turn": sum(1 for i, e in enumerate(used)
+                          if user_turns[i] > 1 and
+                          sum(1 for m in e["messages"] if m["role"] == "assistant") > 1),
+        "preference_rows": sum(1 for e in used if e.get("rejected")),
+        "max_turns": max(user_turns, default=0) * 2,
     }
     return {"train": train, "valid": valid, "samples": samples, "stats": stats}
+
+
+def preference_row(example):
+    """Convert a stored example to the prompt/chosen/rejected shape ORPO/DPO expect."""
+    msgs = example.get("messages") or []
+    user_content = next((m["content"] for m in msgs if m["role"] == "user"), "")
+    system = next((m["content"] for m in msgs if m["role"] == "system"), "")
+    chosen = example.get("rejected") and next(
+        (m["content"] for m in msgs if m["role"] == "assistant"), "")
+    chosen = chosen or ""
+    rejected = str(example.get("rejected") or "")
+    if not rejected or not chosen or not user_content:
+        return None
+    prompt = f"System: {system}\n\n{user_content}" if system else user_content
+    return {"prompt": prompt, "chosen": chosen, "rejected": rejected}
+
+
+def preference_rows(examples):
+    rows = []
+    for e in examples:
+        row = preference_row(e)
+        if row:
+            rows.append(row)
+    return rows
+
+
+def write_jsonl(path, rows):
+    with open(path, "w") as f:
+        for row in rows:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def parse_generated_conversations(text):
+    """Parse Data Maker output (JSONL, a JSON array, or fenced JSONL) into validated chat examples."""
+    raw = str(text or "").strip()
+    if raw.startswith("```"):
+        lines = raw.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        raw = "\n".join(lines).strip()
+    examples, report = parse_dataset_text(raw, "generated.jsonl")
+    return examples, report
+
+
+def data_maker_prompt(documents, examples_text, count=24):
+    """Build the copy-paste prompt for turning documents + example chats into varied conversations."""
+    return f"""You are helping build a training dataset for a small local assistant.
+
+Read the source documents below and the example conversations. Write about {count} NEW conversations
+that sound natural and varied, using ONLY facts from the documents.
+
+Cover all of these kinds of examples:
+- direct questions and answers grounded in the documents
+- follow-up questions in the same conversation (multi-turn: user, assistant, user, assistant)
+- questions whose facts are missing from the documents: the assistant must say it does not know or
+  that the documents do not say, without inventing facts
+- off-topic requests outside the documents' subject: the assistant politely refuses and steers back
+- different phrasings and language mix used in the examples (keep the same tone)
+- include a short system prompt in some conversations if the examples do.
+
+Rules:
+- NEVER invent prices, policies, names, numbers or facts that are not in the documents.
+- Vary length and wording; do not repeat the same sentence template every time.
+- Output ONLY JSON Lines: one JSON object per line, each with a "messages" array:
+  {{"messages":[{{"role":"system","content":"..."}},{{"role":"user","content":"..."}},{{"role":"assistant","content":"..."}}]}}
+  Multi-turn rows simply add more user/assistant messages in order. No markdown fences, no commentary.
+
+SOURCE DOCUMENTS:
+---
+{documents.strip()}
+---
+
+EXAMPLE CONVERSATIONS:
+---
+{examples_text.strip()}
+---
+"""
+
+
+def summarize_training_limits():
+    return {
+        "multi_turn": "Installed mlx-lm masks every turn before the final assistant message on multi-turn rows.",
+        "preference": "ORPO and DPO use prompt/chosen/rejected rows via the mlx-lm-lora plug-in; system text is folded into the prompt.",
+    }

@@ -11,8 +11,8 @@ export function mount(el, ctxObj) {
   root.innerHTML = `
     <div class="page-head">
       <div>
-        <div class="eyebrow"><span class="eyebrow-rule"></span>Runs</div>
-        <h1>Every burn, on record.</h1>
+        <div class="eyebrow">Runs</div>
+        <h2 class="page-title">All runs</h2>
         <p class="lede">Each run keeps its real loss log, validation curve, adapter, checkpoints and brain snapshots on disk. Open any run to replay Loss and Brain exactly as they were recorded.</p>
       </div>
     </div>
@@ -99,7 +99,7 @@ function render(s) {
       </tr>`;
     }).join('')}</tbody>
   </table></div>
-  <div class="runs-foot">${icon('info', 13)}<span>Brain snapshots and loss logs are stored in <code>data/runs/&lt;id&gt;/</code>; adapters in <code>data/adapters/&lt;id&gt;/</code>. Deleting a run removes its folder, adapter and fused copy.</span></div>`;
+  <div class="runs-foot">${icon('info', 13)}<span>Brain snapshots and loss logs are stored in <code>~/.crucible/runs/&lt;id&gt;/</code>; adapters in <code>~/.crucible/adapters/&lt;id&gt;/</code>. Deleting a run removes its folder, adapter and fused copy.</span></div>`;
 }
 
 async function onClick(e) {

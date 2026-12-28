@@ -219,8 +219,29 @@ def dir_size_bytes(path: Path):
     return total
 
 
+def model_fit(size_gb, total_ram_gb=None):
+    """Label whether a model fits this Mac's unified memory for LoRA training."""
+    if total_ram_gb is None:
+        total_ram_gb = psutil.virtual_memory().total / 1e9
+    try:
+        size = float(size_gb)
+    except (TypeError, ValueError):
+        return {"fit": "unknown", "fit_label": "Size unknown", "need_gb": None,
+                "total_ram_gb": round(total_ram_gb, 1)}
+    need = size * 2.0 + 2.5
+    if need <= total_ram_gb * 0.5:
+        fit, label = "easy", "Fits easily"
+    elif need <= total_ram_gb * 0.85:
+        fit, label = "tight", "Tight"
+    else:
+        fit, label = "too_big", "Too big"
+    return {"fit": fit, "fit_label": label, "need_gb": round(need, 1),
+            "total_ram_gb": round(total_ram_gb, 1)}
+
+
 def models_payload(store):
     reg = load_registry()
+    total_ram = psutil.virtual_memory().total / 1e9
     out = []
     seen = set()
     for c in config.CATALOG:
@@ -228,6 +249,8 @@ def models_payload(store):
         seen.add(slug)
         p = model_path_for_slug(slug)
         out.append({**c, "slug": slug, "kind": "catalog",
+                    "license": c.get("license", "Apache 2.0"),
+                    **model_fit(c.get("size_gb"), total_ram),
                     "downloaded": is_model_downloaded(slug),
                     "local_size_gb": round(dir_size_bytes(p) / 1e9, 2) if p.exists() else 0})
     for slug, meta in reg.items():
@@ -238,7 +261,9 @@ def models_payload(store):
             "slug": slug, "repo": meta.get("repo", slug), "label": meta.get("label", slug),
             "params": meta.get("params", "?"), "quant": meta.get("quant", "?"),
             "size_gb": meta.get("size_gb"), "layers": meta.get("layers"),
+            "license": meta.get("license") or "Check Hugging Face repo",
             "default": False, "note": "Custom Hugging Face repo", "kind": "custom",
+            **model_fit(meta.get("size_gb"), total_ram),
             "downloaded": is_model_downloaded(slug),
             "local_size_gb": round(dir_size_bytes(p) / 1e9, 2) if p.exists() else 0,
         })
@@ -260,6 +285,7 @@ def build_train_cmd(run):
         "--model", str(run["model_path"]),
         "--data", str(run["run_dir"]),
         "--adapter-path", str(run["adapter_path"]),
+        "--method", str(cfg.get("method", "sft")),
         "--iters", str(iters),
         "--learning-rate", str(cfg.get("learning_rate", run.get("lr", 1e-4))),
         "--num-layers", str(int(cfg.get("num_layers", run.get("num_layers", 8)))),
@@ -270,12 +296,96 @@ def build_train_cmd(run):
         "--steps-per-eval", str(int(cfg.get("steps_per_eval", cfg.get("save_every", 20)))),
         "--seed", str(int(cfg.get("seed", 0))),
         "--rank", str(int(cfg.get("rank", 8))),
+        "--dropout", str(float(cfg.get("dropout", 0.0))),
+        "--lr-schedule", str(cfg.get("lr_schedule", "constant")),
+        "--warmup", str(int(cfg.get("warmup", 0))),
+        "--beta", str(float(cfg.get("beta", 0.1))),
         "--grad-accumulation-steps", str(int(cfg.get("grad_accumulation_steps", 1))),
         "--mask-prompt",
     ]
     if cfg.get("resume_adapter_file"):
         cmd += ["--resume-adapter-file", str(cfg["resume_adapter_file"])]
     return cmd
+
+
+# ---------- Hugging Face dataset search / inspect / import ----------
+
+def _license_from_tags(tags, card_data=None):
+    if isinstance(card_data, dict):
+        lic = card_data.get("license")
+        if isinstance(lic, list):
+            lic = ", ".join(str(x) for x in lic)
+        if lic:
+            return str(lic)
+    for t in tags or []:
+        if isinstance(t, str) and t.startswith("license:"):
+            return t.split(":", 1)[1]
+    return "Unknown"
+
+
+def hf_search_datasets(query, limit=8):
+    """Search Hugging Face datasets live; returns size and licence metadata when available."""
+    from huggingface_hub import HfApi
+    api = HfApi()
+    q = str(query or "").strip()
+    found = api.list_datasets(search=q or None, limit=max(1, min(int(limit or 8), 20)),
+                              sort="downloads")
+    out = []
+    for d in found:
+        ds_id = getattr(d, "id", None) or str(d)
+        tags = list(getattr(d, "tags", None) or [])
+        lic = _license_from_tags(tags)
+        size_bytes = None
+        try:
+            info = api.dataset_info(ds_id, files_metadata=True)
+            siblings = getattr(info, "siblings", None) or []
+            sizes = [getattr(s, "size", None) or 0 for s in siblings]
+            if any(sizes):
+                size_bytes = sum(sizes)
+            card = getattr(info, "cardData", None)
+            if isinstance(card, dict):
+                lic = _license_from_tags(tags, card)
+        except Exception:
+            pass
+        out.append({
+            "id": ds_id,
+            "downloads": int(getattr(d, "downloads", 0) or 0),
+            "likes": int(getattr(d, "likes", 0) or 0),
+            "license": lic,
+            "size_bytes": size_bytes,
+            "tags": [t for t in tags if not str(t).startswith("license:")][:8],
+        })
+    return out
+
+
+def hf_inspect_dataset(dataset_id, split="train", preview_rows=5):
+    from datasets import load_dataset
+    ds = load_dataset(dataset_id, split=split or "train", streaming=True)
+    rows, columns = [], []
+    for row in ds:
+        if not columns:
+            columns = list(row.keys())
+        clean = {}
+        for k, v in row.items():
+            if isinstance(v, (str, int, float, bool)) or v is None:
+                clean[k] = v if not isinstance(v, str) else v[:500]
+            else:
+                clean[k] = json.dumps(v, ensure_ascii=False, default=str)[:500]
+        rows.append(clean)
+        if len(rows) >= preview_rows:
+            break
+    return {"id": dataset_id, "split": split or "train", "columns": columns, "rows": rows}
+
+
+def hf_dataset_rows(dataset_id, split="train", max_rows=2000):
+    from datasets import load_dataset
+    ds = load_dataset(dataset_id, split=split or "train", streaming=True)
+    rows = []
+    for row in ds:
+        rows.append(row)
+        if len(rows) >= max_rows:
+            break
+    return rows
 
 
 def build_fuse_cmd(run):
@@ -452,9 +562,13 @@ class JobManager:
             return
         if not config.catalog_entry(repo):
             reg = load_registry()
+            size_gb = meta.get("size_gb")
+            if not size_gb:
+                size_gb = round(dir_size_bytes(target) / 1e9, 2)
             reg[slug] = {"repo": repo, "label": meta.get("label") or label,
                          "params": meta.get("params", "custom"), "quant": meta.get("quant", "custom"),
-                         "size_gb": meta.get("size_gb"),
+                         "size_gb": size_gb,
+                         "license": meta.get("license") or "Check Hugging Face repo",
                          "layers": model_layers(target)}
             save_registry(reg)
         self.tracker.update(progress={"pct": 100, "detail": "downloaded"})

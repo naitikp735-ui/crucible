@@ -2,1059 +2,269 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Crucible — User Guide</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crucible — User Guide</title>
 <style>
-  @font-face { font-family: 'Plex'; src: url('../static/fonts/ibm-plex-sans-var.woff2') format('woff2'); font-weight: 100 700; font-style: normal; }
-  @font-face { font-family: 'JBMono'; src: url('../static/fonts/jetbrains-mono-var.woff2') format('woff2'); font-weight: 100 800; font-style: normal; }
-  :root {
-    --ink: #151A20; --muted: #586573; --dim: #84909C; --line: #D9E0E6; --line-soft: #E7ECF0;
-    --accent: #0C7389; --accent-2: #0A5C6E; --accent-soft: #EAF6F9; --amber: #9A6415; --amber-soft: #FDF5E7;
-    --panel: #F4F7F9; --panel-2: #EDF1F4; --white: #FFFFFF;
-  }
-  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  @font-face { font-family: 'IBM Plex Sans'; src: url('../static/fonts/ibm-plex-sans-var.woff2') format('woff2'); font-weight: 100 700; font-display: swap; }
+  @font-face { font-family: 'IBM Plex Mono'; src: url('../static/fonts/jetbrains-mono-var.woff2') format('woff2'); font-weight: 100 800; font-display: swap; }
+  :root { --ink:#000; --text:#525252; --rule:#c7c7c7; --band:#f2f2f2; --forest:#193a29; --slate:#839cb2; --tan:#a8927c; }
+  * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
-  body { font-family: 'Plex', -apple-system, 'Helvetica Neue', sans-serif; font-size: 9.8pt; line-height: 1.55; color: var(--ink); background: var(--white); }
-  h1, h2, h3, h4 { font-family: 'Plex', sans-serif; margin: 0; color: var(--ink); font-weight: 600; letter-spacing: -0.01em; }
-  h2 { font-size: 21pt; line-height: 1.12; margin: 0 0 4mm; break-after: avoid; }
-  h3 { font-size: 13pt; line-height: 1.25; margin: 6mm 0 2mm; break-after: avoid; }
-  h4 { font-size: 10.5pt; line-height: 1.3; margin: 4mm 0 1.2mm; break-after: avoid; }
-  p { margin: 0 0 2.4mm; }
-  ul, ol { margin: 0 0 2.6mm; padding-left: 5.2mm; }
-  li { margin: 0 0 1.1mm; }
-  a { color: var(--accent-2); text-decoration: none; }
-  code { font-family: 'JBMono', ui-monospace, monospace; font-size: 8.2pt; background: var(--panel-2); border: 1px solid var(--line-soft); border-radius: 4px; padding: 0.3px 4px; overflow-wrap: anywhere; }
-  pre { font-family: 'JBMono', ui-monospace, monospace; font-size: 7.8pt; line-height: 1.55; background: var(--panel); border: 1px solid var(--line); border-radius: 7px; padding: 9px 11px; margin: 0 0 3mm; white-space: pre-wrap; overflow-wrap: anywhere; break-inside: avoid; color: #1C252E; }
-  pre code { background: transparent; border: 0; padding: 0; font-size: inherit; }
-  .eyebrow { display: flex; align-items: center; gap: 7px; font-family: 'Plex'; font-size: 8.6pt; font-weight: 600; color: var(--accent); margin-bottom: 2mm; }
-  .eyebrow::before { content: ''; width: 16px; height: 1.5px; background: var(--accent); display: inline-block; }
-  .lede { font-size: 11pt; line-height: 1.55; color: #2B3641; margin-bottom: 4mm; }
-  .muted { color: var(--muted); }
-  .small { font-size: 8.4pt; }
-  .mono { font-family: 'JBMono', monospace; font-size: 8.2pt; }
-  section { margin-bottom: 7mm; }
-  .newpage { break-before: page; }
-  .caption { font-size: 8.3pt; color: var(--muted); margin: 1.5mm 0 4mm; }
-  .fig { margin: 2mm 0 4mm; break-inside: avoid; }
-  .fig img { width: 100%; display: block; border: 1px solid #CBD4DB; border-radius: 8px; background: #0D1014; }
-  .fig figcaption { font-size: 8.2pt; color: var(--muted); margin-top: 1.6mm; line-height: 1.45; }
-  .fig figcaption b { color: #2D3944; font-weight: 600; }
-  .fig-row { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; align-items: start; }
-  .fig-row .fig { margin: 0; }
-  .fig-row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 3.2mm; align-items: start; }
-  .fig-row-3 .fig { margin: 0; }
-  table { width: 100%; border-collapse: collapse; font-size: 8.8pt; line-height: 1.45; margin: 1.5mm 0 4mm; break-inside: auto; }
-  thead { display: table-header-group; }
-  tr { break-inside: avoid; }
-  th { text-align: left; font-weight: 600; color: #28343F; background: var(--panel); border-bottom: 1px solid var(--line); padding: 5px 7px; vertical-align: bottom; }
-  td { border-bottom: 1px solid var(--line-soft); padding: 5px 7px; vertical-align: top; }
-  td code, th code { font-size: 7.9pt; }
-  .callout { background: var(--accent-soft); border: 1px solid #CBE6ED; border-left: 3px solid var(--accent); border-radius: 7px; padding: 9px 12px; margin: 0 0 3.5mm; break-inside: avoid; font-size: 9.2pt; }
-  .callout.warn { background: var(--amber-soft); border-color: #F0DDB8; border-left-color: var(--amber); }
-  .callout strong { font-weight: 600; }
-  .callout p:last-child { margin-bottom: 0; }
-  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; align-items: start; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 11px 13px; break-inside: avoid; }
-  .card h4 { margin-top: 0; }
-  .card p:last-child, .card ul:last-child { margin-bottom: 0; }
-  .kbd { font-family: 'JBMono', monospace; font-size: 7.8pt; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: #fff; }
-  .toc { list-style: none; padding: 0; margin: 0; }
-  .toc li { display: flex; gap: 8px; align-items: baseline; padding: 3.2px 0; border-bottom: 1px dotted #D5DDE3; font-size: 9.6pt; }
-  .toc li b { font-family: 'JBMono', monospace; font-size: 8.2pt; color: var(--accent); width: 22px; flex: none; font-weight: 600; }
-  .toc li span { flex: 1; }
-
-  /* cover */
-  .cover { background: #0D1014; color: #E7EDF3; border-radius: 18px; padding: 42px 42px 34px; min-height: 247mm; display: flex; flex-direction: column; break-after: page; position: relative; overflow: hidden; }
-  .cover::after { content: ''; position: absolute; right: -60px; top: -60px; width: 330px; height: 330px; border-radius: 50%; background: radial-gradient(circle, rgba(127,212,232,.16) 0%, rgba(127,212,232,0) 68%); }
-  .cover-brand { display: flex; align-items: center; gap: 11px; font-family: 'Plex'; font-weight: 600; font-size: 13pt; color: #F1F5F8; }
-  .cover-brand .mark { width: 34px; height: 34px; border: 1px solid rgba(127,212,232,.45); border-radius: 9px; display: grid; place-items: center; color: #7FD4E8; font-family: 'JBMono'; font-size: 13pt; font-weight: 700; background: rgba(127,212,232,.07); }
-  .cover-brand small { display: block; font-family: 'JBMono'; font-size: 7.6pt; font-weight: 400; letter-spacing: .07em; color: #8B99A7; margin-top: 2px; }
-  .cover-kicker { margin-top: 36mm; font-family: 'JBMono'; font-size: 8.6pt; letter-spacing: .12em; color: #7FD4E8; }
-  .cover h1 { color: #F3F6F9; font-size: 52pt; line-height: 0.98; letter-spacing: -0.03em; margin: 6mm 0 6mm; font-weight: 600; }
-  .cover h1 em { font-style: normal; color: #7FD4E8; }
-  .cover-sub { font-size: 13pt; line-height: 1.5; color: #C3CDD7; max-width: 128mm; margin-bottom: 9mm; }
-  .cover-meta { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12mm; }
-  .cover-meta span { font-family: 'JBMono'; font-size: 8pt; color: #B9C5D0; border: 1px solid #2B333C; background: #12171D; border-radius: 20px; padding: 4px 10px; }
-  .cover-foot { margin-top: auto; display: grid; grid-template-columns: 1.15fr .85fr; gap: 8mm; border-top: 1px solid #232B33; padding-top: 6mm; }
-  .cover-foot h4 { color: #EDF2F6; font-size: 9.6pt; margin: 0 0 2.2mm; }
-  .cover-foot ol { margin: 0; padding-left: 4.6mm; color: #A9B6C2; font-size: 8.7pt; line-height: 1.65; }
-  .cover-foot p { color: #8C9AA8; font-size: 8.6pt; line-height: 1.6; margin: 0 0 2mm; }
-  .cover-foot code { background: #141A20; border-color: #2A333C; color: #A9D9E4; }
-
-  .pill { display: inline-block; font-family: 'JBMono'; font-size: 7.6pt; padding: 1px 6px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-2); border: 1px solid #CBE6ED; }
-  .pill.amber { background: var(--amber-soft); color: var(--amber); border-color: #F0DDB8; }
-  .checklist { list-style: none; padding-left: 0; }
-  .checklist li { padding-left: 5.5mm; position: relative; }
-  .checklist li::before { content: '✓'; position: absolute; left: 0; top: 0; color: var(--accent); font-weight: 700; }
-  .footer-note { font-size: 8.2pt; color: var(--dim); margin-top: 5mm; border-top: 1px solid var(--line-soft); padding-top: 2mm; }
-  .toc-page { break-after: page; }
-  .steps { counter-reset: step; list-style: none; padding-left: 0; }
-  .steps > li { counter-increment: step; position: relative; padding-left: 8.5mm; margin-bottom: 2.4mm; }
-  .steps > li::before { content: counter(step); position: absolute; left: 0; top: 0.2mm; width: 5.6mm; height: 5.6mm; border-radius: 50%; background: var(--accent-soft); color: var(--accent-2); border: 1px solid #CBE6ED; font-family: 'JBMono'; font-size: 7.8pt; font-weight: 700; display: grid; place-items: center; }
-  .tag { font-family: 'JBMono'; font-size: 7.4pt; border: 1px solid var(--line); border-radius: 5px; padding: 0.5px 5px; background: #fff; color: #3D4A56; white-space: nowrap; }
+  body { font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, sans-serif; color: var(--ink); background: #fff; font-size: 15px; line-height: 1.55; }
+  .page { max-width: 820px; margin: 0 auto; padding: 48px 48px 64px; }
+  .cover { background: var(--forest); color: #fff; border-radius: 24px; padding: 48px; margin-bottom: 32px; }
+  .cover .eyebrow { font-family: 'IBM Plex Mono', monospace; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; opacity: .78; }
+  .cover h1 { font-size: 46px; line-height: 1.05; letter-spacing: -.025em; margin: 16px 0 14px; font-weight: 600; }
+  .cover p { margin: 0; max-width: 560px; color: rgba(255,255,255,.82); font-size: 16px; }
+  h2 { font-size: 23px; line-height: 1.2; letter-spacing: -.012em; margin: 38px 0 10px; padding-top: 18px; border-top: 1px solid var(--rule); }
+  h3 { font-size: 15.5px; margin: 22px 0 6px; }
+  p { margin: 0 0 10px; color: var(--text); }
+  strong { color: var(--ink); font-weight: 600; }
+  ul, ol { margin: 0 0 12px; padding-left: 22px; color: var(--text); }
+  li { margin: 3px 0; }
+  code { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12.5px; background: var(--band); border: 1px solid #e2e2e2; border-radius: 5px; padding: 1px 5px; color: var(--ink); overflow-wrap: anywhere; }
+  pre { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px; line-height: 1.55; background: #111; color: #f2f2f2; border-radius: 12px; padding: 14px 16px; overflow-x: auto; margin: 10px 0 16px; white-space: pre-wrap; word-break: break-word; }
+  pre code { background: none; border: 0; padding: 0; color: inherit; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 16px; font-size: 13.5px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid #e2e2e2; color: var(--text); }
+  th { font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink); border-bottom: 1px solid var(--rule); }
+  td code { white-space: nowrap; }
+  .toc { background: var(--band); border-radius: 16px; padding: 22px 26px; margin-bottom: 8px; }
+  .toc h2 { border: 0; padding: 0; margin: 0 0 8px; font-size: 14px; font-family: 'IBM Plex Mono', monospace; letter-spacing: .08em; text-transform: uppercase; }
+  .toc ol { columns: 2; column-gap: 32px; margin: 0; }
+  .toc li { margin: 4px 0; }
+  .callout { border-left: 3px solid var(--slate); background: #f7f9fb; border-radius: 0 10px 10px 0; padding: 12px 16px; margin: 12px 0 16px; font-size: 14px; }
+  .callout.warn { border-left-color: var(--tan); background: #faf7f4; }
+  .callout p { margin: 0; }
+  figure { margin: 16px 0 22px; }
+  figure img { display: block; width: 100%; border: 1px solid var(--rule); border-radius: 12px; }
+  figcaption { font-size: 12px; color: var(--text); margin-top: 7px; }
+  .small { font-size: 12.5px; color: var(--text); }
+  .footer-note { margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--rule); font-size: 12px; color: var(--text); }
+  @media print {
+    @page { size: A4; margin: 16mm 14mm; }
+    body { font-size: 10.5pt; }
+    .page { max-width: none; padding: 0; }
+    .cover { padding: 28px; margin-bottom: 20px; }
+    .cover h1 { font-size: 34pt; }
+    h2 { break-after: avoid; margin-top: 22px; }
+    h3 { break-after: avoid; }
+    figure, table, pre, .callout { break-inside: avoid; }
+    figure img { max-height: 105mm; width: auto; max-width: 100%; object-fit: contain; }
+    a { color: inherit; text-decoration: none; }
+  }
+  @media (max-width: 640px) {
+    .page { padding: 20px 18px 40px; }
+    .cover { padding: 28px 24px; border-radius: 18px; }
+    .cover h1 { font-size: 34px; }
+    .toc ol { columns: 1; }
+  }
 </style>
 </head>
 <body>
+<div class="page">
 
-<!-- ===================== COVER ===================== -->
-<div class="cover">
-  <div class="cover-brand">
-    <span class="mark">C</span>
-    <span>Crucible<small>Local model lab · Apple Silicon</small></span>
-  </div>
-  <div class="cover-kicker">USER GUIDE · DECEMBER 2026</div>
-  <h1>Train a small mind.<br>Then prove it's <em>real.</em></h1>
-  <p class="cover-sub">A practical guide to Crucible: local MLX fine-tuning, refinement and checkpoint selection, the Proof &amp; artifacts panel, the API tester, and taking your model with you — on this Mac or a rented GPU.</p>
-  <div class="cover-meta">
-    <span>127.0.0.1:7860 · local app</span>
-    <span>127.0.0.1:8080 · local API</span>
-    <span>Quiet Graphite UI</span>
-    <span>$0 · no cloud · no Docker</span>
-  </div>
-  <div class="cover-foot">
-    <div>
-      <h4>What's inside</h4>
-      <ol>
-        <li>What Crucible is — and what is real</li>
-        <li>Install, launch and the interface tour</li>
-        <li>Every screen, field by field</li>
-        <li>Proof &amp; artifacts, training and refinement</li>
-        <li>Testing the API: in-app, curl, Postman, Open WebUI</li>
-        <li>Portable bundle, Mac handoff, rented NVIDIA GPU</li>
-        <li>Troubleshooting, limits and file reference</li>
-      </ol>
-    </div>
-    <div>
-      <h4>About this guide</h4>
-      <p>Every screenshot here was captured from the running app on an Apple M5 MacBook Air (16 GB, macOS 27.2.1), showing the real showcase run <code>RUN_001</code> and its fused model.</p>
-      <p>The app also serves this PDF at <code>http://127.0.0.1:7860/guide</code>, linked from the sidebar footer.</p>
-    </div>
-  </div>
-</div>
+  <header class="cover">
+    <div class="eyebrow">Crucible · User guide · December 2026</div>
+    <h1>Train a small model<br>on your Mac.</h1>
+    <p>Crucible is a local LLM lab for Apple Silicon: pick an open MLX model, prepare data, train a LoRA adapter with real loss curves, compare it against the base model, and serve a key-protected OpenAI-compatible API on localhost.</p>
+  </header>
 
-<!-- ===================== TOC ===================== -->
-<div class="toc-page">
-  <div class="eyebrow">Contents</div>
-  <h2>What this guide covers</h2>
-  <ul class="toc">
-    <li><b>01</b><span>What Crucible is — and what is real</span></li>
-    <li><b>02</b><span>Install, launch and verify</span></li>
-    <li><b>03</b><span>The interface: sidebar, top bar, Run card, mobile</span></li>
-    <li><b>04</b><span>Lab home — the six-stage wizard</span></li>
-    <li><b>05</b><span>Models — the catalog and the active base model</span></li>
-    <li><b>06</b><span>Playground — chat with base, adapter or fused models</span></li>
-    <li><b>07</b><span>Datasets — upload, validation and split</span></li>
-    <li><b>08</b><span>Train — configuration and the preflight plan</span></li>
-    <li><b>09</b><span>The Run screen — loss, brain, checkpoints, refinement</span></li>
-    <li><b>10</b><span>Evaluate — base vs. adapter, side by side</span></li>
-    <li><b>11</b><span>Export &amp; serve — fuse, local API, bundles</span></li>
-    <li><b>12</b><span>API tester — real requests, real status codes</span></li>
-    <li><b>13</b><span>Runs — the archive</span></li>
-    <li><b>14</b><span>Proof &amp; artifacts — how to verify the work</span></li>
-    <li><b>15</b><span>Training and refinement playbook</span></li>
-    <li><b>16</b><span>Testing the API from curl, Postman and Open WebUI</span></li>
-    <li><b>17</b><span>The portable bundle and the Mac / GPU handoff</span></li>
-    <li><b>18</b><span>Troubleshooting</span></li>
-    <li><b>19</b><span>Honest limits and skipped stretch goals</span></li>
-    <li><b>20</b><span>Files, commands and API reference</span></li>
-  </ul>
+  <nav class="toc">
+    <h2>Contents</h2>
+    <ol>
+      <li>Install and start</li>
+      <li>Your data folder</li>
+      <li>Start here and Playground</li>
+      <li>Models</li>
+      <li>Data</li>
+      <li>Train</li>
+      <li>Test</li>
+      <li>Serve</li>
+      <li>Run screen, checkpoints and bundles</li>
+      <li>Verify it yourself</li>
+      <li>Honest limits</li>
+      <li>Troubleshooting</li>
+    </ol>
+  </nav>
 
-  <div class="callout" style="margin-top: 7mm;">
-    <strong>How to read the screenshots.</strong> The showcase run shown throughout is <code>RUN_001</code>: Qwen2.5 0.5B Instruct 4-bit, 600 iterations, LoRA rank 16, 8 layers, trained on the 167-row Hardware shop Q&amp;A sample (150 train / 17 validation). It finished in 28.3 s with train loss 5.012 → 0.243 and validation loss 5.328 → 1.856. Step 300 had the lowest validation loss (1.814); the final adapter was kept after side-by-side comparison, fused, and served.
-  </div>
+  <h2>1 · Install and start</h2>
+  <p>Requirements: an Apple Silicon Mac (arm64), macOS, internet for the first install and model/dataset downloads. No Docker, no Node.js build step, no cloud account.</p>
+  <pre><code>curl -fsSL https://raw.githubusercontent.com/naitikp735-ui/crucible/main/install.sh | bash</code></pre>
+  <p>The installer installs <code>uv</code> if it is missing, downloads the app to <code>~/.local/share/crucible</code>, creates a Python 3.11 environment, installs dependencies, adds the <code>crucible</code> command to <code>~/.local/bin</code>, and prepares <code>~/.crucible</code> for your data. Then run:</p>
+  <pre><code>crucible</code></pre>
+  <p>The app starts on <code>http://127.0.0.1:7860</code> and opens it in your browser. Use <code>crucible --no-open</code> to skip the browser or <code>--port 7870</code> / <code>CRUCIBLE_PORT=7870</code> to pick another port. If Crucible is already running on that port, <code>crucible</code> opens the existing window.</p>
+  <p>From a git checkout (development), run <code>./run.sh</code> instead. It creates <code>.venv</code> and installs <code>requirements.txt</code> with <code>uv</code> on first run.</p>
 
-  <div class="grid-2" style="margin-top: 5mm;">
-    <div class="card">
-      <h4>Conventions</h4>
-      <p><span class="tag">Menu</span> names match the sidebar. <code>#/train/RUN_001</code> style strings are in-app routes. Commands are shown in monospace blocks you can copy.</p>
-      <p class="small muted" style="margin-bottom:0">Tested browser: Chromium (Playwright) at 1440×900, 1280×800, 768×1024 and 390×844.</p>
-    </div>
-    <div class="card">
-      <h4>Honesty first</h4>
-      <p>Crucible shows real files, logs, commands, timestamps and SHA-256 checksums. It does not fake progress, metrics or answers. Where something was not tested — most importantly the rented-GPU scripts — this guide says so plainly.</p>
-    </div>
-  </div>
-</div>
-
-<!-- ===================== 01 ===================== -->
-<section>
-  <div class="eyebrow">01 · Overview</div>
-  <h2>What Crucible is — and what is real</h2>
-  <p class="lede">Crucible is a fully local AI-model lab for Apple Silicon. It takes a small open MLX model, teaches it your data with real LoRA fine-tuning, lets you watch the weights change, proves what is on disk, and serves the result behind a key-protected localhost API.</p>
-  <p>Everything happens on your Mac. The only network call in the whole app is downloading model weights from Hugging Face when you pick a model that is not local yet. There is no account, no telemetry, no hosted inference, and no per-token bill. Training, evaluation, the brain view, the API server and the API tester all run against MLX on this machine.</p>
-
-  <div class="grid-2">
-    <div class="card">
-      <h4>What is real</h4>
-      <ul class="checklist">
-        <li>Train and validation loss, tokens/sec, peak memory and iteration counts straight from <code>mlx_lm</code>.</li>
-        <li>Checkpoint files, adapters, logs, configs and brain snapshots on disk, with SHA-256 checksums.</li>
-        <li>Brain nodes and confidence bars computed from actual LoRA delta norms and real forward passes.</li>
-        <li>HTTP 200 / 401 responses and connection errors from a real local API server.</li>
-        <li>Portable bundle built from those exact files, including a converted PEFT adapter.</li>
-      </ul>
-    </div>
-    <div class="card">
-      <h4>What it is not</h4>
-      <ul>
-        <li>Not a cloud service or multi-user server. One local user, bound to <code>127.0.0.1</code>.</li>
-        <li>Not full fine-tuning, DPO/RLHF, vision or pretraining. It is LoRA supervised fine-tuning (SFT) on chat-style data.</li>
-        <li>Not a test of gigantic models. The curated catalog is 0.5B, 1.5B and 3B 4-bit MLX models.</li>
-        <li>Not a literal brain scan. The Brain tab visualizes weight changes, not neuron activations.</li>
-        <li>Not an NVIDIA GPU build. The bundled GPU scripts are packaged and syntax-checked, not hardware-tested.</li>
-      </ul>
-    </div>
-  </div>
-
-  <figure class="fig" style="margin-top: 4mm;">
-    <img src="../screenshots/home-1440x900.png" alt="Lab home screen">
-    <figcaption><b>Figure 1 — Lab home.</b> The showcase run is complete, the active base model is on disk, and the wizard rail tracks the six stages from Model to Export. The Run card on the right summarises the last run on every screen.</figcaption>
-  </figure>
-</section>
-
-<!-- ===================== 02 ===================== -->
-<section class="newpage">
-  <div class="eyebrow">02 · Setup</div>
-  <h2>Install, launch and verify</h2>
-  <p class="lede">One command starts everything. There is no Docker image, no Node build step and no database server to install.</p>
-
-  <h3>Requirements</h3>
-  <ul>
-    <li>Apple Silicon Mac (tested on an M5 MacBook Air, 16 GB unified memory, macOS 27.2.1).</li>
-    <li><a href="https://docs.astral.sh/uv/">uv</a> at <code>/opt/homebrew/bin/uv</code> or on <code>PATH</code>.</li>
-    <li>Roughly 2 GB of free disk for the app, the 0.5B model and a few runs. Larger models add ~1 GB (1.5B) or ~2 GB (3B).</li>
-  </ul>
-
-  <h3>Launch</h3>
-  <pre><code>cd "/Users/naitik/Documents/Default Project/Crucible"
-./run.sh
-# Crucible starting on http://127.0.0.1:7860  (Ctrl+C to stop)</code></pre>
-  <p><code>run.sh</code> creates <code>.venv</code> (Python 3.11) with <code>uv</code> if it is missing, installs <code>requirements.txt</code> on first run, and starts FastAPI + uvicorn bound to <code>127.0.0.1:7860</code>. Set <code>CRUCIBLE_PORT=7870 ./run.sh</code> to use another port; if the port is already busy, the script says so and exits.</p>
-  <p>Out of the box, the folder already contains the 0.5B model and the 167-row <em>Hardware shop Q&amp;A</em> sample dataset, so you can reach a trained, fused, served model in under a minute without downloading anything.</p>
-
-  <h3>Where data lives</h3>
+  <h2>2 · Your data folder</h2>
+  <p>By default everything Crucible creates lives in <code>~/.crucible</code>:</p>
   <table>
-    <thead><tr><th style="width:34%">Path</th><th>What it holds</th></tr></thead>
+    <thead><tr><th>Folder</th><th>What is in it</th></tr></thead>
     <tbody>
-      <tr><td><code>data/app.db</code></td><td>SQLite: uploaded datasets, runs, votes, active-model setting.</td></tr>
-      <tr><td><code>data/models/&lt;slug&gt;/</code></td><td>Downloaded 4-bit MLX base models.</td></tr>
-      <tr><td><code>data/datasets/&lt;id&gt;.jsonl</code></td><td>Validated, de-duplicated datasets after upload or sample seed.</td></tr>
-      <tr><td><code>data/runs/&lt;RUN&gt;/</code></td><td>Run config, train/valid rows, <code>metrics.json</code>, <code>brain.json</code>, <code>trainer.log</code>, checkpoints.</td></tr>
-      <tr><td><code>data/adapters/&lt;RUN&gt;/</code></td><td>The active LoRA adapter (<code>adapters.safetensors</code>).</td></tr>
-      <tr><td><code>data/models/fused/&lt;RUN&gt;/</code></td><td>Standalone fused MLX models produced by <code>mlx_lm fuse</code>.</td></tr>
-      <tr><td><code>data/exports/</code></td><td>Portable bundle zips and their metadata JSON.</td></tr>
+      <tr><td><code>models/</code></td><td>Downloaded 4-bit MLX base models and <code>fused/</code> fused copies.</td></tr>
+      <tr><td><code>datasets/</code></td><td>Saved training datasets as JSONL, plus dataset metadata in the database.</td></tr>
+      <tr><td><code>runs/</code></td><td>Per-run config, train/valid rows, <code>metrics.json</code>, <code>brain.json</code>, <code>trainer.log</code> and checkpoints.</td></tr>
+      <tr><td><code>adapters/</code></td><td>The active LoRA adapter for each run.</td></tr>
+      <tr><td><code>exports/</code></td><td>Portable bundle zips and metadata.</td></tr>
+      <tr><td><code>app.db</code></td><td>SQLite database: datasets, runs, votes, API keys, request logs, test sets, marks, feedback.</td></tr>
     </tbody>
   </table>
-  <p class="small muted">To start fresh, stop the server and remove <code>data/app.db</code> plus the run/adapter/fused/dataset/export folders you no longer want. Never delete <code>data/models/</code> unless you are happy to re-download base models.</p>
+  <p>To move the data folder, set <code>CRUCIBLE_DATA=/path/to/folder</code> before starting <code>crucible</code>. Old repo-local <code>data/</code> folders are migrated automatically on first start when <code>CRUCIBLE_DATA</code> is not set: files are merged entry by entry, non-empty conflicts are left in place, and run paths in an existing database are rewritten. Disk use is shown in the sidebar footer, at the bottom of Models, and in the database-free breakdown returned by <code>/api/state</code>.</p>
 
-  <h3>Verify the install</h3>
-  <pre><code># Unit tests: data prep, job state machine, brain math, commands, PEFT conversion, proof, restore
-.venv/bin/python -m pytest tests/ -q
-# 21 passed
-
-# End-to-end smoke test against a running app (starts its own server if needed)
-.venv/bin/python scripts/smoke_test.py --no-spawn --cleanup</code></pre>
-  <p>The smoke test uploads the sample dataset, trains briefly, checks loss, brain snapshots and proof, switches checkpoints, evaluates, refines the run, fuses it, starts the API, checks 401 and 200 responses, probes the tester endpoint (valid key, wrong key, empty key, offline server, non-loopback refusal), downloads and inspects the portable bundle, removes the fused copy, serves a base model with zero runs, and stops the API. <code>--cleanup</code> removes only what the test created.</p>
-
-  <div class="callout">
-    <strong>Tip:</strong> the app also works as a static frontend against a server started by hand:
-    <code>.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 7860</code>.
-  </div>
-</section>
-
-<!-- ===================== 03 ===================== -->
-<section>
-  <div class="eyebrow">03 · Orientation</div>
-  <h2>The interface: sidebar, top bar, Run card</h2>
-  <p class="lede">Crucible uses the <em>Quiet Graphite</em> layout: dark graphite surfaces, soft ice-blue accents, sentence-case labels, one accent per screen, and no decorative animation.</p>
-
-  <div class="grid-2">
-    <div>
-      <h3 style="margin-top:0">Sidebar</h3>
-      <p><strong>Workbench</strong> holds Lab home, Models, Playground and Datasets. <strong>Run cycle</strong> holds Train, Evaluate, Export &amp; serve and API tester. <strong>Archive</strong> holds Runs. The footer shows host memory, the “Zero cloud” note and the <strong>User guide · PDF</strong> link that opens this document at <code>/guide</code>.</p>
-      <p>On narrow windows the sidebar becomes a slide-in drawer behind the menu button; pressing <span class="kbd">Esc</span> closes it.</p>
-      <h3>Top bar</h3>
-      <p>The breadcrumb shows your position (for example <code>Crucible / Train / RUN_001</code>). On the right, a status dot reads <em>System ready</em>, <em>Training</em>, <em>API online · :8080</em> and so on, followed by the button that opens the Run card drawer on smaller screens.</p>
-    </div>
-    <div>
-      <h3 style="margin-top:0">Run card</h3>
-      <p>The right-hand column is always present on wide screens. It shows:</p>
-      <ul>
-        <li><strong>Last run</strong> — status, sparkline of train loss, first/final loss, verdict, iterations, duration, and a shortcut to open the run.</li>
-        <li><strong>Live job</strong> — download progress, training iteration and progress bar, fuse, or serve status with log tail and Stop button.</li>
-        <li><strong>Engine card</strong> — MLX · Apple silicon, chip name, unified-memory use and the “Local only · 127.0.0.1 · $0 cloud” line.</li>
-      </ul>
-    </div>
-  </div>
-
-  <h3>Interaction and accessibility</h3>
+  <h2>3 · Start here and Playground</h2>
+  <p><strong>Start here</strong> is a five-step checklist driven by real state: download a model, add data, train a LoRA adapter, compare answers, and serve the API. Each card links straight to the right screen. There is no fake progress: a step only turns green when the real files or records exist.</p>
+  <figure>
+    <img src="screenshots/home-light.png" alt="Start here screen in light mode">
+    <figcaption>Start here in light mode. Navigation is Models, Data, Train, Test, Serve; Playground, Runs and API tester sit under More. The Run card stays on the right (drawer on narrow windows).</figcaption>
+  </figure>
+  <p><strong>Playground</strong> streams replies from the active base model, a trained adapter or a fused model. Pick the model, temperature, max tokens and optional system prompt. Under each assistant reply:</p>
   <ul>
-    <li>Every control is reachable by keyboard with a visible ice-blue focus ring; dialogs and drawers close with <span class="kbd">Esc</span>.</li>
-    <li>Toasts confirm actions and errors, never more than four stack at once, and all have a dismiss button.</li>
-    <li>Loading states use spinners and skeleton text; empty and error states explain what to do next.</li>
-    <li><code>prefers-reduced-motion</code> disables pulses, smooth scrolling, transitions and the brain sweep; charts still render.</li>
-    <li>Layouts were verified with zero horizontal overflow and zero console errors at 1440×900, 1280×800, 768×1024 and 390×844.</li>
+    <li><strong>Thumbs up</strong> saves the prompt and answer as feedback.</li>
+    <li><strong>Edit answer</strong> lets you rewrite the reply; the rewritten text is shown and used in later turns, and the original plus your edit are saved as a preference pair (chosen vs rejected).</li>
   </ul>
+  <p>Saved feedback appears in <strong>Data → Feedback</strong>, where you can review it, delete rows, export it as a new SFT dataset, or export edited pairs as a preference dataset (<code>prompt</code>, <code>chosen</code>, <code>rejected</code>) for ORPO or DPO training. The created dataset is a normal independent snapshot — later feedback changes do not silently alter it.</p>
 
-  <div class="fig-row">
-    <figure class="fig"><img src="../screenshots/home-390x844-nav.png" alt="Mobile navigation drawer"><figcaption><b>Mobile (390×844).</b> The navigation drawer with grouped links and the guide button.</figcaption></figure>
-    <figure class="fig"><img src="../screenshots/home-390x844-run.png" alt="Mobile Run card drawer"><figcaption><b>Run card drawer.</b> Same live job, last-run and engine information on the phone layout.</figcaption></figure>
-  </div>
-</section>
+  <h2>4 · Models</h2>
+  <p>The catalog has Qwen 2.5 Instruct 4-bit MLX models at 0.5B, 1.5B, 3B and 7B. Each card shows parameter count, quantization, licence (Apache 2.0), download size, and a fit label based on this Mac's real total memory:</p>
+  <ul>
+    <li><strong>Fits easily</strong> — estimated training need is at most half of installed RAM.</li>
+    <li><strong>Tight</strong> — need is above half but within 85% of installed RAM; possible, but close other apps first.</li>
+    <li><strong>Too big</strong> — need is above 85% of installed RAM.</li>
+  </ul>
+  <p>The estimate is <code>size × 2.0 + 2.5 GB</code> and is labelled as an estimate, not a guarantee. You can also enter any Hugging Face MLX-compatible repository id (safetensors + tokenizer) and download it. Downloaded models can be set active or deleted; deleting removes the local model folder, and Crucible refuses while it is in use by a running job.</p>
 
-<!-- ===================== 04 ===================== -->
-<section class="newpage">
-  <div class="eyebrow">04 · Screen</div>
-  <h2>Lab home — the six-stage wizard</h2>
-  <p class="lede">The home screen is a guided path from picking a model to exporting it. It reads the real state of the app, so stages clear as you actually complete them.</p>
-  <p>The wizard rail has six stages: <strong>Model → Chat → Data → Train → Evaluate → Export</strong>. Each stage shows whether it is complete, current or up next, and expands into a short card with the actions for that stage. The active model card always reflects the explicit selection made on the Models screen. To the right, the <em>Specimen</em> plate summarises runs logged, datasets, memory and the current stage count.</p>
-  <p>A typical first pass takes a minute:</p>
-  <ol class="steps">
-    <li>Keep the default <strong>Qwen2.5 0.5B Instruct</strong> (already on disk).</li>
-    <li>Open <strong>Playground</strong> and send one message to clear the Chat stage.</li>
-    <li>Keep the built-in 167-row <strong>Hardware shop Q&amp;A</strong> dataset in <strong>Datasets</strong>.</li>
-    <li>Start a 120-iteration training run from <strong>Train</strong>.</li>
-    <li>Run <strong>Evaluate</strong> on the held-out prompts and vote.</li>
-    <li>Fuse and start the API from <strong>Export &amp; serve</strong> (or test the API from the API tester).</li>
+  <h2>5 · Data</h2>
+  <h3>Upload and saved datasets</h3>
+  <p>Upload JSONL, JSON or CSV. Supported row shapes:</p>
+  <ul>
+    <li>Chat <code>messages</code> arrays (system / user / assistant), including multi-turn conversations. System messages are kept.</li>
+    <li><code>prompt</code> / <code>completion</code> pairs, with an optional <code>system</code> column. Arbitrary CSV/JSONL columns can be mapped in the uploader.</li>
+    <li>Preference rows with <code>prompt</code>, <code>chosen</code> and <code>rejected</code> (used by ORPO and DPO).</li>
+  </ul>
+  <p>Every upload is validated before it is saved: empty, invalid and duplicate rows are counted and dropped (content-hash dedupe), rows longer than the chosen max sequence length are dropped after tokenizing with the model's real tokenizer, and the rest is split deterministically 90/10 into train and validation. The preview shows the real first rows, multi-turn badges and system prompts.</p>
+  <h3>Hugging Face search and import</h3>
+  <p>Search Hugging Face datasets live, sorted by downloads. Results show size, licence and tags when available. <strong>Preview columns &amp; rows</strong> reads the dataset's first rows and lets you choose the prompt, completion and optional system column, split name, max rows and a local dataset name. Import is one click and then runs the same validation, dedupe and split as an upload.</p>
+  <h3>Data Maker</h3>
+  <p>Paste or upload documents plus about ten example conversations; Crucible asks for varied new conversations, including follow-ups, questions whose facts are missing from the documents, and off-topic refusals. There are two paths:</p>
+  <ul>
+    <li><strong>Copy prompt</strong> — copies a ready prompt to use in any chat tool, then you paste the result back. No network call is made by Crucible.</li>
+    <li><strong>Use your own API key</strong> — optional, supports OpenAI, OpenRouter, Anthropic and a custom OpenAI-compatible base URL.</li>
+  </ul>
+  <div class="callout warn"><p><strong>Cloud warning.</strong> In the API-key path, your documents are sent to the selected provider and you pay that provider for the tokens used. Crucible shows a cost/privacy warning before sending. The key is used for that request only: it is never written to the database, disk or application logs, and provider error text has the key redacted.</p></div>
+  <p>Generated conversations are always shown for review first. You can edit text, delete rows, and inspect validation counts (total, valid, multi-turn, with system prompt, duplicates dropped) before saving them as a new dataset. The Data Maker does not save anything until you press Save.</p>
+  <figure>
+    <img src="screenshots/datasets-hf-dark.png" alt="Hugging Face dataset search and column preview">
+    <figcaption>Hugging Face search and column/row preview before a one-click import.</figcaption>
+  </figure>
+
+  <h2>6 · Train</h2>
+  <p>One screen handles configuration and the run plan. Pick a training method as a plug-in:</p>
+  <table>
+    <thead><tr><th>Method</th><th>Status</th><th>When to use</th></tr></thead>
+    <tbody>
+      <tr><td>LoRA (SFT)</td><td>Available, recommended</td><td>Normal chat, CSV and multi-turn datasets.</td></tr>
+      <tr><td>ORPO</td><td>Available via <code>mlx-lm-lora</code></td><td>Preference rows (prompt/chosen/rejected); no reference model copy.</td></tr>
+      <tr><td>DPO</td><td>Available via <code>mlx-lm-lora</code></td><td>Preference rows; needs a reference model copy, more memory.</td></tr>
+      <tr><td>PPO, KTO, Full fine-tuning</td><td>Locked: “Needs a rented GPU”</td><td>Shown in the same interface, but not runnable on this Mac build.</td></tr>
+    </tbody>
+  </table>
+  <p>ORPO and DPO availability is detected at runtime: if <code>mlx-lm-lora</code> is not installed, the cards say so instead of pretending to work. On <code>mlx-lm 0.32.2</code> + <code>mlx-lm-lora 5.10.2</code> they run on Apple Silicon with MLX.</p>
+  <p><strong>Basics</strong> are always visible: model, dataset, epochs, batch size, learning rate. <strong>Advanced</strong> is closed by default and holds LoRA rank, dropout, LR schedule, warmup, gradient accumulation, max sequence length, LoRA layers, save steps and seed. Every setting has a <strong>?</strong> help dot that opens a short plain-language card: what it does, a safe value, and when to change it.</p>
+  <p><strong>Recommended</strong> resets the form to conservative defaults (LoRA SFT, 2 epochs, batch 1, sequence length 512, learning rate 1e-4, rank 8, dropout 0.0, constant schedule, 8 layers).</p>
+  <p>The <strong>Run plan</strong> refreshes as you change settings. It shows usable rows, train/valid counts, epochs → iterations, trainable parameter percentage, estimated memory against available RAM, a time estimate (refined from your finished runs on that model when available), save spacing, adapter size, warnings, a preview of the first rows showing masked prompt vs trained completion tokens, and the exact <strong>command preview</strong>. If something blocks training (missing model, dataset too small, not enough memory, another job running), the plan says why and disables Start.</p>
+  <figure>
+    <img src="screenshots/train-light.png" alt="Train configuration and run plan in light mode">
+    <figcaption>Train: basics visible, Advanced collapsed by default, method cards with locked “Needs a rented GPU” options, and the live run plan.</figcaption>
+  </figure>
+
+  <h2>7 · Test</h2>
+  <p>Test questions are separate from training data. Write them in the Test screen (one question per line, optional expected answer after a tab, or comma-separated), or upload <code>.txt</code>, <code>.csv</code>, <code>.jsonl</code> or <code>.json</code>. Saved test sets can be edited and deleted independently.</p>
+  <p>Pick a finished run and an optional shared system prompt, then <strong>Run comparison</strong>. Crucible asks three arms the same questions on this Mac:</p>
+  <ol>
+    <li><strong>Base model</strong> — the run's base model without extra instruction.</li>
+    <li><strong>Base + system prompt</strong> — the same base model with the shared system prompt.</li>
+    <li><strong>Trained</strong> — the base model plus the run's active adapter (and the same system prompt when set).</li>
   </ol>
-  <p>Three cards at the bottom restate the premise: real weights not a mock, watch the brain change, and your Mac is the server. They are not decoration — each one links to the screen that demonstrates it.</p>
-
-  <figure class="fig">
-    <img src="../screenshots/home-1280x800.png" alt="Lab home at 1280x800">
-    <figcaption><b>Figure 2 — Lab home at 1280×800.</b> The layout adapts to the narrower content column; the Run card moves into the slide-in drawer below 1180 px.</figcaption>
+  <p>Each answer has Pass and Fail buttons. Marks are saved per run, test set, question and column, and the three score cards show passed / marked / total and percentage. A tied highest score is marked as such. Comparisons use the first 20 questions of a test set (the UI says when a set is truncated). There are no automatic grading calls to an external judge — you decide pass or fail.</p>
+  <figure>
+    <img src="screenshots/test-results-dark.png" alt="Test results comparing base, prompted base and trained model">
+    <figcaption>Test results with real answers, saved pass/fail marks and score cards. A small model can score worse than the prompted base model; the screen reports what happened.</figcaption>
   </figure>
-</section>
 
-<!-- ===================== 05 ===================== -->
-<section>
-  <div class="eyebrow">05 · Screen</div>
-  <h2>Models — the catalog and the active base model</h2>
-  <p class="lede">Models shows the small 4-bit MLX catalog, what is already on disk, download progress, and which model is the explicit active base for the rest of the app.</p>
-  <p>The curated catalog contains three Qwen2.5 Instruct 4-bit models (0.5B, 1.5B, 3B). Each card shows parameters, quantization, layer count, size, and whether it is remote, downloading or local. Downloads go directly from Hugging Face into <code>data/models/&lt;slug&gt;/</code>; progress and logs appear in the Run card and in the banner at the top of the screen, and a running download can be cancelled.</p>
-
-  <h3>Choosing the active model</h3>
-  <p>Every local model has a <strong>Use this model</strong> button. Pressing it calls <code>POST /api/models/active</code> and persists the choice in <code>data/app.db</code>. The card then shows <em>Active model</em>. This selection drives:</p>
+  <h2>8 · Serve</h2>
+  <p>Serve exposes an OpenAI-compatible endpoint on <code>127.0.0.1</code> (default port 8080, next free port if busy). Choose what to serve: a fused model, a base model with an adapter applied at load time, or a base model alone.</p>
   <ul>
-    <li><strong>Home</strong> — the Model stage and specimen show the active model.</li>
-    <li><strong>Playground</strong> — the default chat target is the active base model.</li>
-    <li><strong>Train</strong> — the base model selector defaults to the active model.</li>
-    <li><strong>Export &amp; serve</strong> — the “base model only” serve source and Playground labels follow it.</li>
+    <li><strong>Several API keys.</strong> Create, edit and delete keys. The raw key (<code>crk_…</code>) is shown once after creation; only a masked form is kept for listing.</li>
+    <li><strong>Per-key system prompt.</strong> Each key can carry a saved system prompt. On chat completion requests the proxy injects it (or merges it before the client's own system message) without the client having to send it.</li>
+    <li><strong>Daily usage limit.</strong> Each key can have a daily request cap; 0 means unlimited. Requests beyond the cap get HTTP 429.</li>
+    <li><strong>Request logs.</strong> Each served chat request records the key, prompt, reply, status, latency and time. Logs can be filtered by key and cleared.</li>
+    <li><strong>Unanswered questions.</strong> Replies that look like refusals or “I don't know” are flagged automatically; you can also mark or unmark any logged request manually. The unanswered list collects those questions so you can add them to your data.</li>
+    <li><strong>API tester.</strong> Send a real chat request to a loopback endpoint and inspect status, latency, reply, JSON and a masked request preview. Non-loopback hosts are refused. Test keys and offline servers produce real 401s and connection errors.</li>
   </ul>
-  <p>You can still pick a different downloaded model inside Playground, Train or Export on a per-use basis; changing those selectors does not change the active model globally.</p>
-
-  <h3>Custom Hugging Face repos</h3>
-  <p>Enter an <code>org/repo</code> id for any MLX-format repository (safetensors + tokenizer). The supported range is 0.5B–3B 4-bit; larger models may not fit in 16 GB of unified memory once training overhead is added. Once weights arrive, the repo is registered in the catalog and can be made active like any other model.</p>
-
-  <div class="callout warn">
-    <strong>Download one thing at a time.</strong> A download shares the single job slot with training, fusing and serving. Starting one while another job runs is refused with a clear message; wait or stop the current job first.
-  </div>
-
-  <figure class="fig">
-    <img src="../screenshots/models-1440x900.png" alt="Models screen">
-    <figcaption><b>Figure 3 — Models.</b> The 0.5B model is local and marked <em>Active model</em>; 1.5B and 3B are remote and can be downloaded. The custom repo form sits below the catalog.</figcaption>
-  </figure>
-</section>
-
-<!-- ===================== 06 ===================== -->
-<section class="newpage">
-  <div class="eyebrow">06 · Screen</div>
-  <h2>Playground — chat with base, adapter or fused models</h2>
-  <p class="lede">Playground streams replies from three kinds of target on this Mac: a base model, a trained LoRA adapter on top of its base, or a fused model.</p>
-  <p>The model selector groups options into <strong>Base models</strong>, <strong>Trained adapters</strong> (every finished run) and <strong>Fused models</strong> (every run with a fused copy on disk). The first time you open Playground it selects the active base model. On every reply you see the target label, token count, tokens per second and model memory. The generation panel lets you set temperature (0 = precise, 1.5 = wild), max new tokens, an optional system prompt, and a <strong>New chat</strong> button.</p>
-  <p>Streaming is real Server-Sent Events from a short-lived subprocess; the Send button becomes Stop while tokens arrive. Thumbs-up and thumbs-down buttons record feedback locally (shown here for the feedback loop; they are not yet used for training — see the stretch table in section 19).</p>
-
-  <div class="grid-2">
-    <div class="card">
-      <h4>Which target should I pick?</h4>
-      <ul>
-        <li><strong>Base model</strong> — see the model before training, or clear the Chat stage of the wizard.</li>
-        <li><strong>Trained adapter</strong> — base + LoRA applied at load time. This reflects the <em>active checkpoint</em> of that run.</li>
-        <li><strong>Fused model</strong> — the adapter baked into weights on disk; identical in weights to fusing the active checkpoint. Loads without the adapter folder.</li>
-      </ul>
-    </div>
-    <div class="card">
-      <h4>Stage 02 · base check</h4>
-      <p>Chatting with an adapter or fused model does not clear the wizard's Chat stage. The side note reminds you to switch to a base model and send one message if you want that stage cleared.</p>
-    </div>
-  </div>
-
-  <figure class="fig">
-    <img src="../screenshots/playground-1440x900.png" alt="Playground before chatting">
-    <figcaption><b>Figure 4 — Playground, empty state.</b> The selector defaults to the active base model; suggestions give quick prompts to try.</figcaption>
-  </figure>
-  <figure class="fig">
-    <img src="../screenshots/playground-chat-1440x900.png" alt="Playground with a streamed reply">
-    <figcaption><b>Figure 5 — Playground, streamed reply.</b> A response from <code>Fused RUN_001</code>: 29 tokens at 205 tok/s using 0.327 GB. Token counts, speed and memory come from the real generation subprocess.</figcaption>
-  </figure>
-</section>
-
-<!-- ===================== 07 ===================== -->
-<section class="newpage">
-  <div class="eyebrow">07 · Screen</div>
-  <h2>Datasets — upload, validation and split</h2>
-  <p class="lede">Training data is validated, de-duplicated, tokenized against the real tokenizer, trimmed, and split 90/10 into train and held-out rows before any run starts.</p>
-
-  <h3>Accepted shapes</h3>
-  <table>
-    <thead><tr><th style="width:28%">Format</th><th>Shape</th></tr></thead>
-    <tbody>
-      <tr><td>JSONL · chat</td><td><code>{"messages":[{"role":"user","content":"…"},{"role":"assistant","content":"…"}]}</code></td></tr>
-      <tr><td>JSONL · pair</td><td><code>{"prompt":"…","completion":"…"}</code> (also accepts <code>question</code>/<code>answer</code>, <code>instruction</code>/<code>output</code>)</td></tr>
-      <tr><td>CSV</td><td>Two columns mapped to prompt and completion (or question and answer).</td></tr>
-    </tbody>
-  </table>
-  <p>Files are capped at 5 MB. When you choose a file, a preview appears on the right showing line counts, JSONL validity, the first three usable rows, and which side is masked (prompt) and which side is trained (completion). Name the dataset, optionally pick a tokenizer/base model for length checks, then press <strong>Validate &amp; save dataset</strong>. Empty rows, invalid rows, duplicates (content hash) and rows longer than the chosen max sequence length are counted and dropped; the surviving rows are split deterministically. Only training rows are shown in previews.</p>
-
-  <h3>Saved datasets</h3>
-  <p>Each saved dataset lists total rows, train rows, validation rows, a sample badge and whether it is currently selected for training. The sample dataset, <em>Hardware shop Q&amp;A</em>, ships with 167 rows (150 train / 17 validation at seed 0) covering paint, PVC and GI pipes, cement, nails, copper pipe and delivery questions in a Hinglish shop-assistant style. Sample and locked datasets cannot be deleted; user-uploaded datasets can be removed once no run depends on them.</p>
-
-  <div class="callout">
-    <strong>Quality over quantity, up to a point.</strong> A few dozen rows will train quickly and produce narrow answers. A hundred or more varied rows, phrased the way you want the model to answer, usually help more than adding iterations to a tiny dataset. Preflight warns when a dataset is small, when the run sees fewer than one epoch, or when it repeats data more than ~12 times.
-  </div>
-
-  <figure class="fig">
-    <img src="../screenshots/datasets-upload-1440x900.png" alt="Datasets upload preview">
-    <figcaption><b>Figure 6 — Datasets, file preview.</b> Loading <code>examples/sample-hardware-shop.jsonl</code> shows 167 valid rows, three usable preview rows with prompt masking, and the save action before anything is written.</figcaption>
-  </figure>
-  <figure class="fig">
-    <img src="../screenshots/datasets-1440x900.png" alt="Datasets saved list">
-    <figcaption><b>Figure 7 — Datasets, saved list.</b> The built-in sample is selected for training; totals show 167 rows split 150 / 17.</figcaption>
-  </figure>
-</section>
-
-<!-- ===================== 08 ===================== -->
-<section class="newpage">
-  <div class="eyebrow">08 · Screen</div>
-  <h2>Train — configuration and the preflight plan</h2>
-  <p class="lede">Training only starts after a live preflight plan confirms the dataset, split, epochs, trainable parameters, memory and warnings for this exact configuration.</p>
-
-  <h3>Configuration fields</h3>
-  <table>
-    <thead><tr><th style="width:25%">Field</th><th>What it does</th></tr></thead>
-    <tbody>
-      <tr><td><strong>Base model</strong></td><td>Any downloaded 4-bit MLX model; defaults to the active model.</td></tr>
-      <tr><td><strong>Dataset</strong></td><td>Any saved dataset. A fresh 90/10 split is written into the run folder.</td></tr>
-      <tr><td><strong>Iterations</strong></td><td>Presets <code>60 · quick</code>, <code>120 · standard</code>, <code>300 · deeper</code>, <code>600 · long</code>, or any custom value from 5 to 2000. Default 120.</td></tr>
-      <tr><td><strong>Learning rate</strong></td><td>1e-5 to 1e-3; default <code>1e-4</code>. Lower is gentler, higher can destabilise.</td></tr>
-      <tr><td><strong>LoRA rank</strong></td><td>8 (light, fast — default), 16 (balanced), 32 (more capacity, larger adapter and slower steps).</td></tr>
-      <tr><td><strong>LoRA layers</strong></td><td>Apply LoRA to the top N transformer layers (1 to the model's total; default 8 of 24 for 0.5B). Tick <strong>Apply LoRA to all layers</strong> to train every layer.</td></tr>
-      <tr><td><strong>Batch size</strong></td><td>1–8; default 1 (safest on 16 GB).</td></tr>
-      <tr><td><strong>Gradient accumulation</strong></td><td>1–16 micro-batches per update; simulates a larger effective batch without more memory. Slower per step.</td></tr>
-      <tr><td><strong>Max sequence length</strong></td><td>128–2048 tokens; rows that exceed it after tokenizing are dropped (and reported).</td></tr>
-    </tbody>
-  </table>
-  <p><strong>Checkpoint cadence</strong> is chosen from iterations so every run gets a useful number of checkpoints: every 10 iters up to 60, 20 up to 240, 50 up to 600, 100 up to 1200, and 200 above that. Validation runs at the same cadence, which is what lets checkpoints be compared by validation loss.</p>
-
-  <h3>The preflight plan</h3>
-  <p>The right-hand card is recomputed whenever a field changes. Before you press Start it shows:</p>
-  <ul>
-    <li><strong>Usable rows</strong> — used / total, with empty, duplicate, invalid and oversized counts.</li>
-    <li><strong>Train / valid</strong> — exact split counts and seed.</li>
-    <li><strong>Epochs</strong> — how many times each training row is seen (iterations × batch ÷ train rows).</li>
-    <li><strong>Trainable</strong> — parameter count and percentage, estimated from the model config for the chosen rank and layer count (the trainer prints the exact figure when it starts).</li>
-    <li><strong>Estimated memory</strong> — weights plus activations versus currently available memory.</li>
-    <li><strong>Checkpoints &amp; probes</strong> — iterations, save cadence, number of checkpoints and brain snapshots.</li>
-    <li><strong>Adapter &amp; recipe</strong> — rank, gradient accumulation, approximate adapter size.</li>
-    <li><strong>Estimated time</strong> — a min–max range, refined from finished runs on this model when they exist, otherwise a rough model-size estimate; the basis is always labelled.</li>
-    <li><strong>Warnings</strong> — small dataset, sub-1-epoch, high repetition, oversized rows, long run, large rank, or a hard blocker (model/dataset missing, not enough memory, job running).</li>
-  </ul>
-  <div class="callout">
-    <strong>Start training</strong> is enabled only when the preflight has no blocker. If another job is running, the preflight explains that only one managed job can run at a time.
-  </div>
-
-  <figure class="fig">
-    <img src="../screenshots/train-1440x900.png" alt="Train configuration and preflight">
-    <figcaption><b>Figure 8 — Train.</b> Default 120-iteration configuration on the 0.5B model and 167-row dataset: 150 / 17 split, 0.80 epochs, 1.466 M trainable parameters (0.30%), 120 checkpoints/probes, estimate 6–12 s refined from finished runs, and an amber warning that fewer than one epoch sees each row less than once.</figcaption>
-  </figure>
-</section>
-
-<!-- ===================== 09 ===================== -->
-<section class="newpage">
-  <div class="eyebrow">09 · Screen</div>
-  <h2>The Run screen — loss, brain, checkpoints, refinement</h2>
-  <p class="lede">A run page is both a live dashboard while training and a complete record afterwards. Everything you see is replayed from files on disk when you reopen it later.</p>
-
-  <h3>Header and summary strip</h3>
-  <p>The header shows the run id, status, base model, dataset, and the recipe line (iterations · layers · learning rate · batch · sequence length), with actions to stop training, evaluate base vs. adapter, or open the API console when a fused model exists. Below it, a verdict strip summarises train loss and validation loss (first → last, percentage change), speed, peak memory, trainable percentage, rank and iteration progress. The verdict chip comes from the real train/validation curves: <em>still improving</em>, <em>converged</em>, <em>overfitting — valid loss rising</em>, or a warning.</p>
-
-  <h3>Loss tab</h3>
-  <p>The Loss tab draws real <code>metrics.json</code> points: train loss in ice blue, validation loss dashed amber, with iteration on the x-axis. A compact summary sits above the chart (train first/last, valid first/last, difference, tokens/sec, peak memory). The raw log console toggles open to show trainer log lines exactly as received.</p>
-
-  <h3>Brain tab</h3>
-  <p>The Brain tab is a projection of real LoRA adapter weights. For every trained module and layer, the node size and brightness encode the normalized Frobenius norm of the actual weight delta; edges follow the model's wiring (attention <code>q→k→v→o</code>, MLP <code>o→gate→up→down</code>, and layer-to-layer flow). A snapshot scrubber lets you replay every saved checkpoint; the <em>Saved replay</em> chip confirms you are looking at stored snapshots rather than a live run.</p>
-  <p>Below the graph, the <strong>Confidence strip</strong> shows the top-5 next-token probabilities for a fixed held-out prompt, comparing the base model with the probed adapter checkpoint. Probed checkpoints are the first, the last, and up to four evenly spaced intermediates (all checkpoints when there are six or fewer). The honesty label always names the sampling: for example <em>8 of 24 layers, 56 of 168 modules · not a literal brain</em>.</p>
-
-  <figure class="fig">
-    <img src="../screenshots/run-1440x900.png" alt="Run screen top">
-    <figcaption><b>Figure 9 — Run screen, top.</b> <code>RUN_001</code> finished after 600 iterations, 28.3 s, train loss 5.012 → 0.243, validation 5.328 → 1.856, verdict <em>still improving</em>, 924 tok/s, 0.62 GB peak memory.</figcaption>
-  </figure>
-  <figure class="fig">
-    <img src="../screenshots/run-loss-1440x900.png" alt="Run loss curve">
-    <figcaption><b>Figure 10 — Loss tab.</b> The train curve falls noisily from 5.012 to 0.243 while validation levels off around 1.8–1.95 from step 300 onward — a textbook sign that more iterations helped the fit but not much the held-out loss.</figcaption>
-  </figure>
-  <div class="fig-row">
-    <figure class="fig"><img src="../screenshots/run-brain-1440x900.png" alt="Brain projection"><figcaption><b>Figure 11 — Brain tab.</b> 12 snapshots saved every 50 iterations; the scrubber replays step 600 with real adapter delta norms.</figcaption></figure>
-    <figure class="fig"><img src="../screenshots/run-brain-confidence-1440x900.png" alt="Confidence strip"><figcaption><b>Figure 12 — Confidence strip.</b> On the fixed prompt “Asian Paints ka 10 litre hai?”, the adapter puts 99.6% on “Asian” versus 18.8% for the base.</figcaption></figure>
-  </div>
-
-  <h3 style="margin-top:6mm">After the run: checkpoint, refine, bundle, remove fused</h3>
-  <p>Once a run is finished or stopped, a control panel appears under the verdict strip.</p>
-  <h4>Active checkpoint for evaluate &amp; fuse</h4>
-  <p>The selector lists the final adapter (iteration N) and every saved step with its validation loss, marks the best-validation step, and shows a chip such as <em>Best validation: step 300 · 1.814</em>. Choosing a step calls <code>POST /api/runs/{id}/checkpoint</code>:</p>
-  <ul>
-    <li>The first time you switch away from final, the original final adapter is preserved as <code>checkpoints/final.safetensors</code>.</li>
-    <li>The chosen <code>checkpoints/step_XXXX.safetensors</code> is copied over <code>adapters/adapters.safetensors</code>.</li>
-    <li>Switching back to <em>Final adapter</em> restores the preserved final file.</li>
-    <li>Evaluate and Fuse always use whatever adapter is active now.</li>
-    <li>If a fused model exists and was built from a different checkpoint, an amber note explains that the fused model is stale, and the Proof panel flags the mismatch. Re-fuse to update it.</li>
-  </ul>
-
-  <figure class="fig">
-    <img src="../screenshots/run-stale-1440x900.png" alt="Checkpoint switched to step 300 with stale fuse warning">
-    <figcaption><b>Figure 13 — Checkpoint switched to step 300.</b> The selector shows “Step 300 · best validation · val 1.814”; the amber warning says the fused model on disk was built from checkpoint final. Switching back to final removes the warning.</figcaption>
-  </figure>
-
-  <h4>Refine / continue training</h4>
-  <p>Buttons <strong>+60 iters</strong>, <strong>+120 iters</strong>, <strong>+300 iters</strong>, a custom extra-iteration box (5–2000), and an optional learning-rate selector start a <em>new linked run</em> from the latest saved weights (or the selected checkpoint). Rank and layer count stay fixed because the adapter shapes must match; extra iterations, learning rate, batch and accumulation can change. The new run records <code>resumed_from</code> and <code>resumed_from_step</code>, appears in Runs with a “Refined from RUN_…” tag, and keeps its own logs, checkpoints and brain snapshots. The original run is untouched.</p>
-  <div class="callout warn">
-    <strong>Stop the API server first.</strong> Refining is a training job and shares the single job slot. If a serve job is running, the buttons are disabled and the backend returns a clear conflict message. Stop the API in Export &amp; Serve or the Run card, then refine.
-  </div>
-
-  <h4>Portable bundle &amp; disk</h4>
-  <p><strong>Download portable bundle (.zip)</strong> builds and downloads the archive described in section 17; a result card shows the filename, size, file count, SHA-256, whether the fused model and PEFT adapter are included, any warnings, and a “download again” link. <strong>Remove fused copy</strong> deletes <code>data/models/fused/&lt;RUN&gt;</code> and the exported bundle zip/metadata for this run; the run, adapter, checkpoints, logs and dataset are kept. <strong>Export &amp; serve</strong> jumps to the API console for this run.</p>
-  <figure class="fig">
-    <img src="../screenshots/run-bundle-1440x900.png" alt="Portable bundle result card">
-    <figcaption><b>Figure 14 — Portable bundle built.</b> <code>crucible-RUN_001-bundle.zip</code> (293.17 MB, 36 files) with SHA-256, fused MLX model, PEFT GPU adapter and a fresh download link.</figcaption>
-  </figure>
-</section>
-
-<!-- ===================== 10 ===================== -->
-<section class="newpage">
-  <div class="eyebrow">10 · Screen</div>
-  <h2>Evaluate — base vs. adapter, side by side</h2>
-  <p class="lede">Evaluation answers the only question that matters: did the tuned model actually get better? It generates base and adapter answers to the same held-out prompts, greedily and one after another.</p>
-  <ol class="steps">
-    <li><strong>Pick a run and prompts.</strong> Choose a finished run (defaults to the run in the route). Prompts default to held-out validation questions from that run's <code>valid.jsonl</code>, which the model never trained on. Edit them freely, one per line, up to ten.</li>
-    <li><strong>Pick max new tokens.</strong> 80 quick, 160 standard (default), 240 longer.</li>
-    <li><strong>Compare base vs adapter.</strong> The app loads each side once and answers every prompt in order: the base model, then the base + LoRA adapter for the run's active checkpoint. This can take a little while on the first prompt as weights load.</li>
-    <li><strong>Vote.</strong> For each prompt card, choose the better answer (or a tie). Votes are stored in <code>data/app.db</code> and summarised as an adapter win rate, tie count and base win count. A blind toggle hides which side is which while you judge.</li>
-  </ol>
-  <p>The summary strip shows the run's recipe (model, dataset, train loss change, verdict) next to the win-rate bar so the numbers are read in context. Clearing the cached answers resets nothing on disk; votes stay.</p>
-
-  <div class="callout">
-    <strong>Read it honestly.</strong> A handful of held-out prompts is a smoke test, not a benchmark. With 17 validation rows, one lucky or unlucky answer moves the win rate a lot. Use the cards to spot concrete behavior: does the adapter follow the answer style, quote the right facts, and stay on topic?
-  </div>
-
-  <figure class="fig">
-    <img src="../screenshots/evaluate-1440x900.png" alt="Evaluate before comparison">
-    <figcaption><b>Figure 15 — Evaluate, ready state.</b> Held-out prompts are loaded from <code>valid.jsonl</code>; three prompts and 160 tokens are selected, with the run summary beneath.</figcaption>
-  </figure>
-  <figure class="fig">
-    <img src="../screenshots/evaluate-results-1440x900.png" alt="Evaluate results">
-    <figcaption><b>Figure 16 — Evaluate, real results.</b> The base model apologises that it lacks the price list; the tuned side answers in the shop-assistant format. Vote buttons sit under each answer and feed the adapter win rate bar.</figcaption>
-  </figure>
-</section>
-
-<!-- ===================== 11 ===================== -->
-<section class="newpage">
-  <div class="eyebrow">11 · Screen</div>
-  <h2>Export &amp; serve — fuse, local API, bundles</h2>
-  <p class="lede">Export turns the active adapter into either a standalone fused model, a base-plus-adapter server, or a plain base-model server, then starts a key-protected OpenAI-compatible API on 127.0.0.1.</p>
-
-  <h3>01 · Fuse adapter</h3>
-  <p>Choose any completed run. The card shows the model, dataset, final loss and verdict. <strong>Fuse adapter</strong> (or <strong>Re-fuse adapter</strong>) runs <code>mlx_lm fuse</code> with the run's base model and active adapter into <code>data/models/fused/&lt;RUN&gt;</code>. Once it exists, the card says <em>Fused model on disk · Ready</em>, shows the path, and notes which checkpoint it was built from. If the active checkpoint has changed since fusing, a stale warning appears in both Export and Run screens.</p>
-  <p>The <strong>Portable bundle</strong> block in this column downloads the same zip described in section 17, and <strong>Remove fused copy</strong> (on the Run screen) deletes the fused folder and exported bundle when you no longer need them.</p>
-
-  <h3>02 · Local API</h3>
-  <p>Pick what the API should load:</p>
-  <table>
-    <thead><tr><th style="width:26%">Source</th><th>What is served</th></tr></thead>
-    <tbody>
-      <tr><td><strong>Fused model</strong></td><td>Recommended when the run is fused and not stale: the standalone folder in <code>data/models/fused/&lt;RUN&gt;</code>.</td></tr>
-      <tr><td><strong>Base + adapter</strong></td><td>The base model with the run's active LoRA adapter applied at load time. Useful before fusing or after switching checkpoints.</td></tr>
-      <tr><td><strong>Base model only</strong></td><td>Any downloaded base model with no adapter. Works with zero training runs, so you can test the API path before training anything. Lists the active base model.</td></tr>
-    </tbody>
-  </table>
-  <p><strong>Start local API</strong> launches <code>mlx_lm.server</code> on an internal port and a small FastAPI proxy on <code>127.0.0.1:8080</code> (or the next free port), generating a fresh bearer key <code>crk_…</code> each start. While it runs, the panel shows the base URL, chat endpoint, model name <code>crucible</code>, the key (masked, with reveal and copy buttons), a security note, curl and JavaScript snippets with copy, an in-app <strong>Send test request from this page</strong> button, and Stop. The Run card mirrors the status, endpoint, key and log tail.</p>
-  <p>Proxy rules: every route except health requires <code>Authorization: Bearer &lt;key&gt;</code> and otherwise receives a real <code>401</code>. Any requested model string is accepted and the model is reported as <code>crucible</code>. Everything binds to loopback only; there is no TLS and the port should never be exposed to a network.</p>
-
-  <figure class="fig">
-    <img src="../screenshots/export-offline-1440x900.png" alt="Export and serve, server stopped">
-    <figcaption><b>Figure 17 — Export &amp; serve, offline.</b> The fused model for <code>RUN_001</code> is ready; the API panel offers fused, base + adapter, and base-only sources before starting.</figcaption>
-  </figure>
-  <figure class="fig">
-    <img src="../screenshots/export-online-1440x900.png" alt="Export and serve, API online">
-    <figcaption><b>Figure 18 — Export &amp; serve, API online.</b> The proxy is live on <code>127.0.0.1:8080</code>: base URL, chat endpoint, model <code>crucible</code>, masked bearer key, security note, curl snippet, in-app test and Stop. The Run card shows the same endpoint and key.</figcaption>
-  </figure>
-  <figure class="fig">
-    <img src="../screenshots/export-online-test-1440x900.png" alt="In-app API test result">
-    <figcaption><b>Figure 19 — In-app API test.</b> A real non-streaming request through the key-protected endpoint returns the reply, the serving source and latency, measured end to end.</figcaption>
-  </figure>
-</section>
-
-<!-- ===================== 12 ===================== -->
-<section class="newpage">
-  <div class="eyebrow">12 · Screen</div>
-  <h2>API tester — real requests, real status codes</h2>
-  <p class="lede">The API tester is a dedicated page for checking the local endpoint the way a client would: send a real chat completion and inspect the actual status, timing, reply, JSON and request preview.</p>
-
-  <h3>The form</h3>
-  <table>
-    <thead><tr><th style="width:24%">Field</th><th>Behavior</th></tr></thead>
-    <tbody>
-      <tr><td><strong>Endpoint URL</strong></td><td>Prefilled with the running server's <code>/v1/chat/completions</code> URL. Any path under <code>/v1</code> is normalized to <code>/v1/chat/completions</code>. Hosts other than <code>127.0.0.1</code>, <code>localhost</code> and <code>::1</code> are refused before any request leaves the app; any loopback port is allowed.</td></tr>
-      <tr><td><strong>API key</strong></td><td>Prefilled with the running server's key when one is online. <strong>Use running server key</strong> restores it. Two one-click modes help test failures: <em>Wrong key (expect 401)</em> and <em>Empty key (expect 401)</em>; the reveal button shows what is typed.</td></tr>
-      <tr><td><strong>Model</strong></td><td>Defaults to <code>crucible</code> and is reported as <code>crucible</code> by the proxy.</td></tr>
-      <tr><td><strong>Temperature / Max tokens</strong></td><td>0–2 (default 0.2) and 16–1200 (default 160).</td></tr>
-      <tr><td><strong>Prompt</strong></td><td>Defaults to “2 inch PVC pipe ka price kya hai?”, the classic hardware-shop test.</td></tr>
-    </tbody>
-  </table>
-
-  <h3>Reading the result</h3>
-  <p>The Latest response panel shows a status badge, wall-clock time, latency in milliseconds, the response model, a copy-reply button and the model reply. Below it are collapsible blocks:</p>
-  <ul>
-    <li><strong>Request preview (key masked)</strong> — the exact URL, headers and JSON body that were sent, with the bearer key reduced to <code>crk_…last4</code> (or a note that no Authorization header was sent when testing an empty key).</li>
-    <li><strong>Raw response JSON</strong> — the complete response body (or the error text), copyable.</li>
-  </ul>
-  <p>Recent attempts are stored locally in your browser (<code>localStorage</code>) and listed underneath; click any attempt to restore its URL, key, model, parameters, prompt and result. They are never uploaded anywhere.</p>
-
-  <h3>The failure paths are real too</h3>
-  <table>
-    <thead><tr><th style="width:30%">Scenario</th><th>What you should see</th></tr></thead>
-    <tbody>
-      <tr><td>Valid key, server online</td><td><span class="pill">HTTP 200</span> status <em>Success</em>, latency, <code>response model crucible</code>, reply text and JSON.</td></tr>
-      <tr><td>Wrong key</td><td><span class="pill amber">HTTP 401</span> with the proxy's message: <em>Invalid API key. Use Authorization: Bearer &lt;key&gt;.</em></td></tr>
-      <tr><td>Empty key</td><td><span class="pill amber">HTTP 401</span>; the preview shows “no Authorization header”.</td></tr>
-      <tr><td>Server offline (closed loopback port)</td><td><span class="pill amber">Connection error</span>, 0 ms, <em>Server unreachable</em> with the underlying connection-refused error.</td></tr>
-      <tr><td>Non-loopback URL</td><td>The app refuses with a toast before sending anything; the server also rejects non-loopback targets with HTTP 400.</td></tr>
-    </tbody>
-  </table>
-
-  <div class="callout">
-    <strong>Why loopback only?</strong> The tester sends the submitted bearer key from the server process. Restricting targets to <code>127.0.0.1</code>, <code>localhost</code> and <code>::1</code> prevents the page from being used to probe arbitrary hosts or leak a key to another machine.
-  </div>
-
-  <figure class="fig">
-    <img src="../screenshots/tester-200-1440x900.png" alt="API tester 200 success">
-    <figcaption><b>Figure 20 — API tester, HTTP 200.</b> Request prefilled against the live fused server; request preview masks the key; raw JSON is shown; recent attempts are recorded locally.</figcaption>
-  </figure>
-  <div class="fig-row">
-    <figure class="fig"><img src="../screenshots/tester-401-1440x900.png" alt="API tester 401 wrong key"><figcaption><b>Figure 21 — Wrong key.</b> A real 401 from the proxy with the exact error body.</figcaption></figure>
-    <figure class="fig"><img src="../screenshots/tester-offline-1440x900.png" alt="API tester offline"><figcaption><b>Figure 22 — Offline endpoint.</b> A closed loopback port produces a real connection-refused error at 0 ms.</figcaption></figure>
-  </div>
-  <figure class="fig">
-    <img src="../screenshots/tester-history-1440x900.png" alt="API tester recent attempts">
-    <figcaption><b>Figure 23 — Recent attempts.</b> Each attempt stores status, timestamp, latency, URL, key mode and prompt; clicking one restores the full form and response.</figcaption>
-  </figure>
-</section>
-
-<!-- ===================== 13 ===================== -->
-<section>
-  <div class="eyebrow">13 · Screen</div>
-  <h2>Runs — the archive</h2>
-  <p class="lede">Every training run is kept on disk with its real loss log, validation curve, adapter, checkpoints and brain snapshots.</p>
-  <p>The Runs screen opens with four summary tiles: total runs, completed runs with verdict and adapter, the best final train loss, and how many runs have a fused model ready for the API. The table below lists every run with its status, setup (model, dataset, iterations, fused state), loss change, verdict and validation loss, date and duration, plus <strong>Open replay</strong> and delete actions.</p>
-  <p>Deleting a run removes its record, folder, loss log, brain snapshots, checkpoints, LoRA adapter, fused copy and exported bundle. The dataset and base model are not touched. Deletion asks for confirmation first; there is no undo. Runs that are training or serving cannot be deleted.</p>
-
-  <figure class="fig">
-    <img src="../screenshots/runs-1440x900.png" alt="Runs archive">
-    <figcaption><b>Figure 24 — Runs.</b> <code>RUN_001</code> is complete and fused; the footer explains where logs, snapshots and adapters live and what deletion removes.</figcaption>
-  </figure>
-</section>
-
-<!-- ===================== 14 ===================== -->
-<section class="newpage">
-  <div class="eyebrow">14 · Proof</div>
-  <h2>Proof &amp; artifacts — how to verify the work</h2>
-  <p class="lede">The Proof &amp; artifacts panel on every Run page answers “is this real, and is it still on disk?”. It is collapsed by default and loads live when opened or refreshed.</p>
-
-  <h3>What the panel contains</h3>
-  <ul>
-    <li><strong>Status and checks.</strong> A pill reads <em>All checks passed</em> or <em>N checks to review</em>, with the verification time, file count and total bytes on disk. Each check is shown as a chip: run directory, config, adapter, metrics, trainer log, train rows, validation rows, dataset hash, checkpoints, brain snapshots, and fused-matches-active when a fused model exists. <code>all_ok</code> is true only when every hard check passes.</li>
-    <li><strong>Verify on disk.</strong> Re-runs every check and recomputes every SHA-256 from the files currently on disk; the manifest and file count update.</li>
-    <li><strong>Raw trainer log.</strong> First and last lines of the real <code>trainer.log</code>, with the total line count, so you can see MLX-LM's own output.</li>
-    <li><strong>Timeline.</strong> Created, started, finished and duration, taken from the run record timestamps.</li>
-    <li><strong>Dataset.</strong> Name, SHA-256 (short in the UI, full in the tooltip), train/valid row counts, and whether the hash matches the run config.</li>
-    <li><strong>Checkpoints.</strong> Active checkpoint, best-validation step, how many checkpoints are saved, and which checkpoint the fused model was built from (or “no fused model on disk”, or “stale — re-fuse to match active”).</li>
-    <li><strong>Training summary.</strong> Number of train and validation loss points, trainable parameter count and percentage, brain snapshot count.</li>
-    <li><strong>Reproduce this run.</strong> The exact trainer command rebuilt from the run config (model path, dataset, adapter path, iterations, learning rate, layers, batch, sequence length, rank, accumulation, seed, save cadence, masking, validation).</li>
-    <li><strong>All reproduction commands.</strong> Collapsible list for fuse, serve base + adapter, serve fused model and a curl probe, each with a copy button; <strong>Copy reproduction commands</strong> copies the whole set as a comment-annotated script.</li>
-    <li><strong>Artifact manifest.</strong> A live table of every file that belongs to the run (config, dataset rows, logs, metrics, brain, checkpoints, adapter, probe files, fused model) with group, path, size, modified time and SHA-256 recomputed on verify (full hash in the tooltip).</li>
-  </ul>
-
-  <div class="callout">
-    <strong>What proof does and does not mean.</strong> A green panel proves the expected files exist, are internally consistent, match the recorded config and dataset hash, and match the checksums computed right now. It does not prove the model is accurate, useful or safe — that is what Evaluate, the Playground and your own judgement are for. Fused staleness is shown separately so a valid run with an outdated fused copy is never reported as a hard failure.
-  </div>
-
-  <figure class="fig">
-    <img src="../screenshots/run-proof-1440x900.png" alt="Proof panel top">
-    <figcaption><b>Figure 25 — Proof &amp; artifacts, opened.</b> All 11 checks pass for <code>RUN_001</code>; 41 files, 567.45 MB on disk; Verify on disk and Copy reproduction commands sit at the top.</figcaption>
-  </figure>
-  <div class="fig-row">
-    <figure class="fig"><img src="../screenshots/run-proof-logs-1440x900.png" alt="Proof raw log"><figcaption><b>Figure 26 — Raw trainer log and timeline.</b> Head and tail lines of the 294-line MLX-LM log, plus the created/started/finished timeline and dataset hash.</figcaption></figure>
-    <figure class="fig"><img src="../screenshots/run-proof-command-1440x900.png" alt="Proof reproduction command"><figcaption><b>Figure 27 — Reproduction command.</b> Exact trainer command rebuilt from run config, with all fuse/serve/curl commands one click away.</figcaption></figure>
-  </div>
-  <figure class="fig">
-    <img src="../screenshots/run-proof-artifacts-1440x900.png" alt="Proof artifact manifest">
-    <figcaption><b>Figure 28 — Artifact manifest.</b> Every artifact with group, path, size, modified time and short SHA-256; the full hash is in the tooltip and is recomputed by Verify on disk.</figcaption>
-  </figure>
-</section>
-
-<!-- ===================== 15 ===================== -->
-<section class="newpage">
-  <div class="eyebrow">15 · Practice</div>
-  <h2>Training and refinement playbook</h2>
-  <p class="lede">A short, practical routine for getting a better adapter without wasting time or fooling yourself.</p>
-
-  <h3>1 · Start from a dataset you would trust</h3>
-  <ul>
-    <li>Aim for 50–200+ varied rows written in the voice you want. The sample has 167 rows across several product categories and question styles.</li>
-    <li>Keep answers concise and self-consistent. If two rows give different prices for the same item, the model learns the confusion.</li>
-    <li>Watch the preflight split: with 90/10, 17 validation rows means validation loss is noisy. That is fine for a first loop, but treat small differences with suspicion.</li>
-  </ul>
-
-  <h3>2 · Pick iterations and rank deliberately</h3>
-  <table>
-    <thead><tr><th style="width:20%">Setting</th><th>When to use it</th><th>What to watch</th></tr></thead>
-    <tbody>
-      <tr><td><strong>60 iters</strong></td><td>Smoke test a dataset or pipeline.</td><td>Fewer than one epoch on 150 rows; expect rough answers.</td></tr>
-      <tr><td><strong>120 iters</strong> (default)</td><td>First real pass; fast feedback.</td><td>Train loss falls, validation starts to flatten.</td></tr>
-      <tr><td><strong>300 iters</strong></td><td>When validation is still improving at 120.</td><td>Best checkpoint often lands in this range.</td></tr>
-      <tr><td><strong>600 iters</strong></td><td>Longer runs to see convergence or overfitting.</td><td>Train keeps falling while validation rises → stop or pick an earlier checkpoint.</td></tr>
-      <tr><td><strong>Rank 8</strong></td><td>Default; smallest adapter, fastest steps.</td><td>Enough for small style/fact datasets.</td></tr>
-      <tr><td><strong>Rank 16</strong></td><td>More capacity for varied data (used for <code>RUN_001</code>).</td><td>Slightly larger adapter and slower steps.</td></tr>
-      <tr><td><strong>Rank 32</strong></td><td>Experiments where rank 8/16 underfit.</td><td>More overfitting risk on small data; watch validation.</td></tr>
-      <tr><td><strong>All layers</strong></td><td>When the task needs changes deeper in the network.</td><td>More trainable parameters, slower, larger brain graph, more overfitting risk on tiny data.</td></tr>
-      <tr><td><strong>Grad accumulation 2–8</strong></td><td>Smoothed updates without more memory.</td><td>Fewer optimizer steps for the same iterations; slower per iteration.</td></tr>
-    </tbody>
-  </table>
-
-  <h3>3 · Read the curves, not just the last number</h3>
-  <ul>
-    <li><strong>Still improving</strong> — validation loss ended lower than it started and has not clearly turned upward.</li>
-    <li><strong>Converged</strong> — train and validation flattened; more iterations will mostly buy noise.</li>
-    <li><strong>Overfitting</strong> — validation loss is rising while train loss falls. Use the best-validation checkpoint or refine gently at a lower learning rate.</li>
-  </ul>
-
-  <h3>4 · Choose the best-validation checkpoint — then verify with your eyes</h3>
-  <p>Validation loss is measured only at checkpoint steps. The selector shows each step's paired validation loss and marks the lowest. Switch to it, run <strong>Evaluate</strong> on held-out prompts, and chat in the Playground. On <code>RUN_001</code>, step 300 had the best validation loss (1.814) but its answers to unseen prompts were less consistent than the final adapter (train 0.243, validation 1.856), so final was kept. Lower validation loss is a hint, not a verdict. Whatever you choose becomes the active checkpoint for Evaluate and Fuse; if a fused copy already exists from another checkpoint, re-fuse.</p>
-
-  <h3>5 · Refine instead of guessing</h3>
-  <ol class="steps">
-    <li>Stop the API server if it is running (single job slot).</li>
-    <li>On the Run page, press <strong>+60</strong>, <strong>+120</strong>, <strong>+300</strong>, or enter a custom number of extra iterations and choose an optional learning rate (<em>Keep lr</em>, or 5e-5 gentler, 1e-4, 2e-4).</li>
-    <li>A new linked run starts from the latest saved weights. Rank and layer count stay as they were; batch, accumulation, sequence length and learning rate can change.</li>
-    <li>Compare the original and refined runs in Runs, Evaluate, and Playground; keep whichever behaves better.</li>
-  </ol>
-  <div class="callout">
-    <strong>Showcase reference — <code>RUN_001</code>.</strong> 600 iterations, rank 16, 8 layers, batch 1, grad accumulation 1, sequence length 512, learning rate 1e-4, seed 0, save every 50. Duration 28.3 s. Train loss 5.012 → 0.243 (−95.1%); validation 5.328 → 1.856; best validation step 300 at 1.814. 12 checkpoints, 12 brain snapshots. Final adapter fused to <code>data/models/fused/RUN_001</code>; proof: 11/11 checks, 41 artifacts, 567.45 MB on disk.
-  </div>
-
-  <h3>6 · Stopping and failures</h3>
-  <p><strong>Stop training</strong> terminates the trainer and keeps the most recent complete checkpoint and adapter; the run is marked <em>stopped</em> and can still be evaluated, refined, fused and bundled. If loss becomes non-finite, the NaN/Inf guard kills training, restores the last good checkpoint as the active adapter, and marks the run <em>failed</em> with an explanation. If the Crucible server itself is killed mid-job, non-serve jobs are marked failed on the next start and saved checkpoints are kept.</p>
-</section>
-
-<!-- ===================== 16 ===================== -->
-<section class="newpage">
-  <div class="eyebrow">16 · API</div>
-  <h2>Testing the API from curl, Postman and Open WebUI</h2>
-  <p class="lede">The local endpoint is OpenAI-compatible, so anything that speaks the OpenAI API can talk to it — while it runs on this Mac. Start it in Export &amp; serve, copy the base URL and key, and keep the key out of shared snippets.</p>
-
-  <h3>What the proxy exposes</h3>
-  <table>
-    <thead><tr><th style="width:24%">Route</th><th>Auth</th><th>Purpose</th></tr></thead>
-    <tbody>
-      <tr><td><code>GET /health</code></td><td>none</td><td>Liveness check; used while the server starts.</td></tr>
-      <tr><td><code>GET /v1/models</code></td><td>Bearer key</td><td>Lists one model, id <code>crucible</code>.</td></tr>
-      <tr><td><code>POST /v1/chat/completions</code></td><td>Bearer key</td><td>Chat completion; streaming or non-streaming. Non-streaming responses report <code>"model": "crucible"</code>.</td></tr>
-    </tbody>
-  </table>
-
-  <h3>curl</h3>
-  <pre><code>KEY="crk_…"                       # copy from Export &amp; serve or the Run card
-BASE="http://127.0.0.1:8080/v1"
-
-# 1 · The model id the proxy reports
-curl -s "$BASE/models" -H "Authorization: Bearer $KEY"
-
-# 2 · Non-streaming chat completion
-curl -s "$BASE/chat/completions" \
-  -H "Authorization: Bearer $KEY" \
+  <pre><code>curl -s http://127.0.0.1:8080/v1/chat/completions \
+  -H "Authorization: Bearer crk_YOUR_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"model":"crucible","messages":[{"role":"user","content":"2 inch PVC pipe ka price kya hai?"}],"temperature":0.2,"max_tokens":120}'
-
-# 3 · Missing or wrong key must fail with a real 401
-curl -s -o /dev/null -w "%{http_code}\n" "$BASE/chat/completions" \
-  -H "Content-Type: application/json" -d '{"model":"crucible","messages":[]}'
-
-# 4 · Streaming (Server-Sent Events)
-curl -N "$BASE/chat/completions" \
-  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
-  -d '{"model":"crucible","stream":true,"messages":[{"role":"user","content":"Say hello in one line."}]}'</code></pre>
-
-  <h3>Postman</h3>
-  <ol class="steps">
-    <li>Create a new HTTP request: <strong>POST</strong> <code>http://127.0.0.1:8080/v1/chat/completions</code>.</li>
-    <li>In <strong>Authorization</strong>, choose <em>Bearer Token</em> and paste the generated key (or add the header manually: <code>Authorization: Bearer crk_…</code>).</li>
-    <li>In <strong>Headers</strong>, add <code>Content-Type: application/json</code>.</li>
-    <li>In <strong>Body</strong>, choose <em>raw → JSON</em> and send:
-      <pre style="margin-top:1.5mm"><code>{
-  "model": "crucible",
-  "messages": [{"role": "user", "content": "2 inch PVC pipe ka price kya hai?"}],
-  "temperature": 0.2,
-  "max_tokens": 120
-}</code></pre></li>
-    <li>Send. A valid key returns HTTP 200 with an <code>openai</code>-style JSON body whose <code>model</code> is <code>crucible</code>. Remove or mistype the token and send again: the proxy returns HTTP 401 with <code>{"error": "Invalid API key. Use Authorization: Bearer &lt;key&gt;."}</code>.</li>
-    <li>Save the request in a collection; the key lives in your Postman environment, not in the URL.</li>
-  </ol>
-
-  <h3>Open WebUI (or any OpenAI-compatible client)</h3>
-  <ol class="steps">
-    <li>Open Open WebUI → <strong>Settings → Connections</strong> (Admin settings for a shared instance) → add a new OpenAI API connection.</li>
-    <li><strong>Base URL:</strong> <code>http://127.0.0.1:8080/v1</code>. <strong>API key:</strong> the generated <code>crk_…</code> key. Save.</li>
-    <li>Pick the model <code>crucible</code> in the model selector and start a chat. Streaming and non-streaming both pass through the same proxy path.</li>
-    <li>If Open WebUI runs in Docker, <code>127.0.0.1</code> inside the container is the container itself. Run Open WebUI natively on the same Mac, or tunnel carefully. Never bind <code>mlx_lm.server</code> or the proxy to <code>0.0.0.0</code> to work around container networking.</li>
-    <li>The key is regenerated every time you start the API, so update the client's key after a restart.</li>
-  </ol>
-
-  <h3>OpenAI Python SDK</h3>
-  <pre><code>from openai import OpenAI
-client = OpenAI(base_url="http://127.0.0.1:8080/v1", api_key="crk_…")
-r = client.chat.completions.create(
-    model="crucible",
-    messages=[{"role": "user", "content": "2 inch PVC pipe ka price kya hai?"}],
-    temperature=0.2, max_tokens=120,
-)
-print(r.model, "·", r.choices[0].message.content)</code></pre>
-
-  <div class="callout warn">
-    <strong>Security notes.</strong> The API is loopback-only, plain HTTP, single-user and intended for local testing. Anyone with the key and access to the machine can query the model while it runs. Do not forward the port, do not put the key in shared snippets, and stop the server when you are done. The API tester page refuses any non-loopback target for the same reason.
-  </div>
-</section>
-
-<!-- ===================== 17 ===================== -->
-<section class="newpage">
-  <div class="eyebrow">17 · Portability</div>
-  <h2>The portable bundle and the Mac / GPU handoff</h2>
-  <p class="lede">One zip carries everything needed to inspect, reproduce or continue the run: the fused MLX model, the active adapter, the exact data, proof and logs, Mac run scripts, and a converted PEFT adapter with GPU scripts.</p>
-
-  <h3>Building it</h3>
-  <p>On the Run screen press <strong>Download portable bundle (.zip)</strong>, or use the Portable bundle block in Export &amp; serve. The server builds <code>data/exports/crucible-&lt;RUN&gt;-bundle.zip</code> and a metadata file <code>crucible-&lt;RUN&gt;-bundle.json</code> (the metadata file is not inside the zip or its manifest). A result card shows size, file count, SHA-256, inclusion flags and any warnings; <strong>download again</strong> reuses the built zip. Removing the fused copy also removes the zip and metadata.</p>
-
-  <h3>What is inside</h3>
-  <table>
-    <thead><tr><th style="width:30%">Entry</th><th>Contents</th></tr></thead>
-    <tbody>
-      <tr><td><code>mlx/</code></td><td>The fused 4-bit MLX model for the selected checkpoint (if fused). <code>.safetensors</code> files are stored uncompressed for faster zipping; <code>.cache/</code> and <code>.DS_Store</code> are excluded.</td></tr>
-      <tr><td><code>adapter/</code></td><td>The active adapter (<code>adapters.safetensors</code>), its config, and <code>checkpoint.json</code> noting which checkpoint is active and the best-validation step.</td></tr>
-      <tr><td><code>checkpoints/</code></td><td>The best-validation checkpoint file, included when it differs from the active adapter.</td></tr>
-      <tr><td><code>data/</code></td><td><code>train.jsonl</code>, <code>valid.jsonl</code>, the full <code>dataset.jsonl</code>, and <code>dataset.json</code> with the source SHA-256 and row counts.</td></tr>
-      <tr><td><code>training/</code></td><td><code>config.json</code>, <code>metrics.json</code>, <code>brain.json</code>, raw <code>trainer.log</code>, <code>votes.json</code>, <code>proof.json</code>, and <code>reproduce.sh</code>.</td></tr>
-      <tr><td><code>mac/</code></td><td><code>serve_mac.sh</code> (serve the fused MLX model), <code>serve_adapter_mac.sh</code> (base + adapter), <code>chat_curl.sh</code>, and Mac <code>requirements.txt</code>.</td></tr>
-      <tr><td><code>gpu/</code></td><td><code>adapter/adapter_model.safetensors</code> + <code>adapter_config.json</code> + <code>CONVERSION.json</code> (PEFT format), <code>train_peft.py</code>, <code>merge_adapter.py</code>, <code>chat_peft.py</code>, <code>requirements.txt</code>, and <code>RUN_ON_GPU.md</code>.</td></tr>
-      <tr><td><code>README.md</code></td><td>Run-specific overview with base-model mapping, checked sha256 sums, and caveats.</td></tr>
-      <tr><td><code>MANIFEST.json</code></td><td>Bundle metadata and every file's path, size in bytes and SHA-256, plus total uncompressed bytes.</td></tr>
-    </tbody>
-  </table>
-
-  <figure class="fig">
-    <img src="../screenshots/run-bundle-1280x800.png" alt="Bundle result at 1280x800">
-    <figcaption><b>Figure 29 — Bundle result (1280×800).</b> Filename, size, file count, SHA-256, fused-model and PEFT-adapter flags, and download-again link.</figcaption>
+  -d '{"model":"crucible","messages":[{"role":"user","content":"Hello"}]}'</code></pre>
+  <p>Any requested model name is accepted; the server reports its model id as <code>crucible</code>. Streaming and non-streaming chat completions work through the proxy. The server is localhost-only with no TLS and is meant for local apps, not exposure to a network.</p>
+  <figure>
+    <img src="screenshots/serve-keys-dark.png" alt="Serve screen with API keys, prompts and daily limits">
+    <figcaption>Serve: source picker, API server controls and per-key label, system prompt and daily limit.</figcaption>
   </figure>
 
-  <h3>Verify the archive yourself</h3>
-  <pre><code>unzip -t crucible-RUN_001-bundle.zip            # integrity
-unzip -q crucible-RUN_001-bundle.zip -d bundle
-cd bundle
-python3 - &lt;&lt;'PY'
-import hashlib, json, pathlib
-m = json.load(open("MANIFEST.json"))
-bad = []
-for f in m["files"]:
-    p = pathlib.Path(f["path"])
-    data = p.read_bytes()
-    if len(data) != f["size_bytes"] or hashlib.sha256(data).hexdigest() != f["sha256"]:
-        bad.append(f["path"])
-print(len(m["files"]), "files checked ·", "all match" if not bad else f"MISMATCH: {bad}")
-print("zip SHA-256:", hashlib.sha256(pathlib.Path("../crucible-RUN_001-bundle.zip").read_bytes()).hexdigest())
-PY</code></pre>
-
-  <h3>Running it on a Mac</h3>
-  <p>The <code>mlx/</code> folder and the <code>mac/</code> scripts are for Apple Silicon only. From the unzipped bundle:</p>
-  <pre><code>python3 -m venv .venv &amp;&amp; source .venv/bin/activate
-pip install -r mac/requirements.txt
-# serve the fused model on 127.0.0.1:8080
-bash mac/serve_mac.sh ./mlx
-# or serve base + adapter
-bash mac/serve_adapter_mac.sh
-# probe it
-bash mac/chat_curl.sh</code></pre>
-  <p>The scripts use <code>mlx_lm.server</code> directly and do not include Crucible's bearer-auth proxy. Bind them to loopback and stop them when done.</p>
-
-  <h3>Running it on a rented NVIDIA GPU — honestly</h3>
-  <div class="callout warn">
-    <strong>Not hardware-tested.</strong> The GPU adapter is converted mathematically from the MLX LoRA tensors, and <code>train_peft.py</code>, <code>merge_adapter.py</code> and <code>chat_peft.py</code> are packaged and syntax-checked. No NVIDIA GPU or CUDA machine was available while building this bundle, so these scripts have <strong>not been executed on GPU hardware</strong>. Treat first-run timings, memory use and outputs as unverified until you run them.
-  </div>
-  <p><strong>Why a separate adapter?</strong> MLX is Apple-silicon-only, and the fused MLX model is 4-bit quantized in MLX format; standard <code>transformers</code> on a GPU cannot load it. So the bundle converts the MLX adapter to Hugging Face PEFT format and points at the original unquantized Hugging Face base model:</p>
+  <h2>9 · Run screen, checkpoints and bundles</h2>
+  <p>Opening a run shows live or recorded data. The <strong>Loss</strong> tab plots the real training loss from the trainer log with a smoothed EMA line and validation loss points, plus speed, peak memory, iteration progress and a hidden-by-default log console. <strong>Time left</strong> is estimated from real elapsed progress. The <strong>Brain</strong> tab visualizes real LoRA weight-delta norms from <code>adapters.safetensors</code> per checkpoint, and real next-token probabilities from a forward pass — it is explicitly labelled as a weight-change visualization, not a literal brain.</p>
+  <figure>
+    <img src="screenshots/run-loss-dark.png" alt="Run screen loss curve">
+    <figcaption>A finished run: verdict, real loss curve with smoothed line, checkpoint/refine controls and collapsible Proof &amp; artifacts.</figcaption>
+  </figure>
   <ul>
-    <li>MLX <code>lora_a [in, r]</code> → PEFT <code>lora_A.weight [r, in]</code> (transposed), MLX <code>lora_b [r, out]</code> → PEFT <code>lora_B.weight [out, r]</code>, in float16.</li>
-    <li>MLX's LoRA scale is <code>lora_alpha / r = 20</code>, so the PEFT config sets <code>lora_alpha = 20 × rank</code>.</li>
-    <li>Only the trained layers and target modules (<code>q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj</code>) are written; <code>gpu/adapter/CONVERSION.json</code> records the counts and mapping.</li>
-  </ul>
-  <table>
-    <thead><tr><th style="width:52%">MLX base model (4-bit)</th><th>Hugging Face base for GPU</th></tr></thead>
-    <tbody>
-      <tr><td><code>mlx-community/Qwen2.5-0.5B-Instruct-4bit</code></td><td><code>Qwen/Qwen2.5-0.5B-Instruct</code></td></tr>
-      <tr><td><code>mlx-community/Qwen2.5-1.5B-Instruct-4bit</code></td><td><code>Qwen/Qwen2.5-1.5B-Instruct</code></td></tr>
-      <tr><td><code>mlx-community/Qwen2.5-3B-Instruct-4bit</code></td><td><code>Qwen/Qwen2.5-3B-Instruct</code></td></tr>
-      <tr><td>Custom repo</td><td>Derived by stripping <code>-4bit</code> / quantized variants where possible; check <code>gpu/adapter/adapter_config.json</code> and <code>gpu/RUN_ON_GPU.md</code>.</td></tr>
-    </tbody>
-  </table>
-  <p>Typical rented-GPU steps (full detail is in <code>gpu/RUN_ON_GPU.md</code> inside the bundle):</p>
-  <ol class="steps">
-    <li>Rent a CUDA 12 pod with PyTorch (RunPod, Vast.ai, Lambda, or a free Colab T4). A 16 GB GPU is ample for a 0.5B–1.5B model with LoRA.</li>
-    <li>Upload the unzipped bundle folder; <code>cd gpu &amp;&amp; pip install -r requirements.txt</code>.</li>
-    <li>Try the existing adapter without merging: <code>python chat_peft.py --base Qwen/Qwen2.5-0.5B-Instruct --adapter ./adapter --prompt "2 inch PVC pipe ka price kya hai?"</code>.</li>
-    <li>Or merge it into the base model: <code>python merge_adapter.py --base Qwen/Qwen2.5-0.5B-Instruct --adapter ./adapter --out ./merged</code>, then serve <code>./merged</code> with any OpenAI-compatible server (e.g. vLLM).</li>
-    <li>To retrain on the GPU with the same recipe and data: <code>python train_peft.py --base Qwen/Qwen2.5-0.5B-Instruct --data .. --out ./adapter_out --epochs 3 --lr 0.0001 --rank 16 --max-seq-length 512</code>. The script reads <code>data/train.jsonl</code> and <code>data/valid.jsonl</code> and applies the chat template (with a ChatML fallback).</li>
-  </ol>
-  <p class="small muted">Caveats: applying a LoRA trained on a 4-bit quantized base to a bf16/fp16 base is an approximation — behavior is usually close, not identical. Tokenizer chat templates can differ slightly between base revisions. Always keep the base model id recorded in <code>gpu/adapter/adapter_config.json</code>.</p>
-</section>
-
-<!-- ===================== 18 ===================== -->
-<section class="newpage">
-  <div class="eyebrow">18 · Support</div>
-  <h2>Troubleshooting</h2>
-  <table>
-    <thead><tr><th style="width:27%">Symptom</th><th>Likely cause and fix</th></tr></thead>
-    <tbody>
-      <tr><td>Port 7860 already in use</td><td><code>run.sh</code> refuses to start and says so. Stop the other process, or run <code>CRUCIBLE_PORT=7870 ./run.sh</code> and open that port.</td></tr>
-      <tr><td>Download fails or is slow</td><td>1.5B is ~1 GB and 3B ~2 GB from Hugging Face. Progress and logs are in Models and the Run card. Press Download again after a failure; partial files stay cached and resume.</td></tr>
-      <tr><td>Start training is disabled</td><td>Read the preflight plan: it names the blocker — model or dataset missing, dataset too small, memory estimate too close to available, or another job running. Warnings (sub-1-epoch, high repetition, oversized rows) do not block.</td></tr>
-      <tr><td>Refine, Fuse or Download bundle disabled</td><td>A job is running (train, fuse, serve or download). Only one managed job runs at a time. Stop the API or wait for the job to finish. Hovering the button shows why.</td></tr>
-      <tr><td>“Serve fused RUN_xxx is running. Stop it first.”</td><td>You tried to refine or start another job while the API server is up. Stop the API server in Export &amp; serve or the Run card, then retry.</td></tr>
-      <tr><td>Fused model stale warning</td><td>The active checkpoint changed after fusing. Re-fuse from Export &amp; serve or the Run screen, or switch the checkpoint back. Proof flags the same mismatch under <code>fused_matches_active_checkpoint</code>.</td></tr>
-      <tr><td>Checkpoint switch didn't change answers</td><td>Switching only changes the active adapter. If you chat with the <em>Fused</em> model in Playground, or serve the fused folder, you are still using the old baked weights. Chat with the Trained adapter option, or re-fuse.</td></tr>
-      <tr><td>API test returns 401</td><td>The key is wrong or missing, or you restarted the API and the old key is in your client. Copy the new key from Export &amp; serve, or use the API tester's <em>Use running server key</em> button.</td></tr>
-      <tr><td>API unreachable</td><td>The server is not running or is still loading the model. Check the Run card for status and log tail. If 8080 was busy, the API uses the next free port and shows the actual URL.</td></tr>
-      <tr><td>Tester refuses the URL</td><td>Only <code>127.0.0.1</code>, <code>localhost</code> and <code>::1</code> are allowed, by design. Use the URL shown in Export &amp; serve.</td></tr>
-      <tr><td>Train loss goes NaN / run failed</td><td>The NaN/Inf guard stopped training and restored the last good checkpoint. Lower the learning rate (e.g. 5e-5) and refine from the stopped/failed run, or restart with fewer layers.</td></tr>
-      <tr><td>Loss is flat or answers are nonsense</td><td>Check the dataset format and preview; confirm prompt tokens are masked and completions are trained; try more iterations or a higher rank; make sure answers are consistent.</td></tr>
-      <tr><td>PDF guide link returns 404</td><td>The PDF is generated at <code>docs/Crucible-User-Guide.pdf</code>. Rebuild it with <code>python3 scripts/build_guide.py</code> (needs Playwright Chromium on the system Python).</td></tr>
-      <tr><td>App server was killed mid-job</td><td>On restart, non-serve jobs are marked failed and saved checkpoints are kept; stale serve records are cleared. Re-open the run, refine or restart from Export &amp; serve. Browser reloads are always safe.</td></tr>
-      <tr><td>Want to start clean</td><td>Stop the server, remove <code>data/app.db</code> and the run/adapter/fused/dataset/export folders you do not need. Keep <code>data/models/</code> to avoid re-downloading.</td></tr>
-    </tbody>
-  </table>
-</section>
-
-<!-- ===================== 19 ===================== -->
-<section class="newpage">
-  <div class="eyebrow">19 · Limits</div>
-  <h2>Honest limits and skipped stretch goals</h2>
-  <p class="lede">Knowing what Crucible does not do is part of trusting what it shows.</p>
-  <ul>
-    <li><strong>Small models only.</strong> Catalog: Qwen2.5 Instruct 4-bit at 0.5B, 1.5B, 3B; custom MLX repos are accepted but 0.5B–3B is the tested range. Bigger models may not fit 16 GB once training overhead is added.</li>
-    <li><strong>SFT only.</strong> LoRA supervised fine-tuning on chat-style prompt → completion data. No full fine-tuning, DPO/RLHF, vision, or pretraining.</li>
-    <li><strong>A small model on a small dataset is imperfect.</strong> The showcase 0.5B model learned the shop-assistant tone and many facts, but can quote the wrong price or stock for rows it saw rarely. The 17 held-out rows are noisy evidence. Use more varied rows and larger models when accuracy matters.</li>
-    <li><strong>Single job at a time.</strong> Download, train, probing, fuse and serve share one slot; the API must be stopped before refining or fusing. Chat and evaluation are short-lived subprocesses.</li>
-    <li><strong>Brain = weight deltas, not activations.</strong> Nodes are Frobenius norms of real LoRA deltas; confidence bars are top-5 next-token probabilities for one fixed validation prompt. Neither characterises the whole model.</li>
-    <li><strong>Best-validation checkpoint is a hint.</strong> Validation is measured every save cadence; pairing is to the nearest validation point. Lower validation loss does not guarantee better answers.</li>
-    <li><strong>Localhost-only API.</strong> Bearer key, no TLS, not hardened for production. One server at a time; the tester can reach loopback hosts only.</li>
-    <li><strong>PEFT GPU adapter is math, not a hardware test.</strong> Conversion and scripts are structurally verified (unit tests, bundle inspection, syntax checks), but were not run on an NVIDIA GPU. LoRA trained on a 4-bit MLX base applied to bf16 is an approximation.</li>
-    <li><strong>Fused staleness and removal.</strong> Fusing bakes the active checkpoint. Changing checkpoints afterwards makes the fused copy stale until re-fused. Removing the fused copy also deletes the exported bundle zip and metadata.</li>
-    <li><strong>In-process jobs.</strong> Killing the Crucible server mid-job loses the live job (checkpoints kept); stale serve records are cleared on restart. Browser reloads re-attach safely.</li>
-    <li><strong>One local user, no telemetry, no accounts.</strong> Playground feedback is stored locally but not used for training.</li>
+    <li><strong>Checkpoints.</strong> Choose the final adapter or a saved step as the active checkpoint for Test and fuse. Switching copies that checkpoint into the active adapter and records the choice.</li>
+    <li><strong>Refine / continue.</strong> Start a linked child run from the current weights with extra iterations (or preset +60 / +120 / +300).</li>
+    <li><strong>Fuse.</strong> Runs <code>mlx_lm fuse</code> to write a standalone model under <code>models/fused/&lt;RUN&gt;</code>. If the active checkpoint changes later, the UI warns that the fused copy is stale.</li>
+    <li><strong>Portable bundle.</strong> A zip with the fused model (if built), active adapter, best checkpoint, data rows, config, metrics, brain data, trainer log, proof, reproduction scripts, Mac serve/adapter scripts, and a PEFT-converted adapter plus CUDA scripts.</li>
+    <li><strong>Proof &amp; artifacts.</strong> Recomputes sizes and SHA-256 hashes on disk, checks expected files and dataset hashes, shows the reconstructed trainer command and reproduction commands.</li>
   </ul>
 
-  <h3>Skipped stretch goals</h3>
+  <h2>10 · Verify it yourself</h2>
+  <pre><code># unit tests
+.venv/bin/python -m pytest tests/ -q
+
+# end-to-end acceptance test against a running server
+.venv/bin/python scripts/smoke_test.py --no-spawn --cleanup</code></pre>
+  <p>The unit tests cover data parsing and system prompts, multi-turn and preference rows, LoRA math and verdicts, job state, training commands, PEFT conversion, proof checks, API key prompts, daily limits, test sets, marks, feedback export and model-fit labels. The smoke test drives the real HTTP API end to end: dataset upload, preflight, a short MLX training run, brain snapshots, proof, checkpoint switching, evaluation, refine, fuse, key-protected serving (401/200), API tester probes, portable bundle inspection, fused removal, base-model serving and stop.</p>
+
+  <h2>11 · Honest limits</h2>
+  <ul>
+    <li><strong>Small models.</strong> The curated range is Qwen 2.5 Instruct 4-bit 0.5B–7B. 7B is labelled Tight or Too big depending on RAM. A 0.5B model trained on a few hundred toy rows can give wrong prices or worse answers than the prompted base model. Test answers honestly.</li>
+    <li><strong>Methods.</strong> SFT, ORPO and DPO run locally through MLX / <code>mlx-lm-lora</code>. PPO, KTO and full fine-tuning are locked and marked “Needs a rented GPU”; no rented-GPU engine is included. Custom MLX repos are not validated for every architecture beyond what MLX-LM itself loads.</li>
+    <li><strong>Local by default, with one labelled exception.</strong> Training, testing, evaluation and serving never call an external API. Model and dataset downloads use Hugging Face. Data Maker can optionally send your documents to a cloud provider using your own key, with a visible cost/privacy warning; the copy-prompt path stays offline.</li>
+    <li><strong>No mocks.</strong> Loss, validation, tokens/sec, memory, probabilities, API replies, HTTP statuses and scores are recorded from real work on this machine. Time and memory figures in the run plan are estimates and labelled as such.</li>
+    <li><strong>Single job.</strong> Managed tasks (download, train, probe, fuse, serve) share one job slot; the API server must be stopped before training or fusing. Evaluation, test comparison and chat run as separate short-lived subprocesses.</li>
+    <li><strong>Test scoring is human.</strong> Pass/fail marks are your judgment stored per run/test set; Crucible does not claim an automatic correctness score.</li>
+    <li><strong>Localhost API.</strong> No TLS, no multi-user accounts, plaintext key storage in your local SQLite database (the UI only shows a mask after creation). Do not expose port 8080 to a network.</li>
+    <li><strong>PEFT/CUDA scripts are not hardware-tested.</strong> The exported PEFT adapter is mathematically converted from MLX LoRA tensors and unit-tested, but no NVIDIA GPU was available to execute the GPU scripts. The MLX fused model is Mac-only.</li>
+    <li><strong>Memory and speed vary by Mac.</strong> Fit labels use installed RAM; actual free memory, macOS version, chip and other apps change results.</li>
+    <li><strong>Not built:</strong> GGUF export, Ollama import, activation-capture neuron view, vision, pretraining from scratch, hosted multi-user service.</li>
+  </ul>
+
+  <h2>12 · Troubleshooting</h2>
   <table>
-    <thead><tr><th style="width:30%">Stretch idea</th><th style="width:14%">Status</th><th>Why / where it would go</th></tr></thead>
+    <thead><tr><th>Problem</th><th>What to do</th></tr></thead>
     <tbody>
-      <tr><td>DPO / preference tuning from feedback</td><td><span class="pill amber">Skipped</span></td><td>Feedback is stored, but the trainer is SFT-only; <code>mlx-lm 0.32.2</code>'s <code>lora</code> command has no DPO objective.</td></tr>
-      <tr><td>Activation / per-neuron view</td><td><span class="pill amber">Skipped</span></td><td>Would need forward-pass hooks inside the model. The Brain tab shows real weight-change norms instead.</td></tr>
-      <tr><td>GGUF export via <code>llama.cpp</code></td><td><span class="pill amber">Skipped</span></td><td>No <code>llama.cpp</code> dependency; the bundle ships MLX + PEFT formats.</td></tr>
-      <tr><td>Ollama import</td><td><span class="pill amber">Skipped</span></td><td>Serving uses <code>mlx_lm.server</code> behind Crucible's own proxy.</td></tr>
-    </tbody>
-  </table>
-</section>
-
-<!-- ===================== 20 ===================== -->
-<section class="newpage">
-  <div class="eyebrow">20 · Reference</div>
-  <h2>Files, commands and API reference</h2>
-
-  <h3>Data tree</h3>
-  <pre><code>data/
-├── app.db                              SQLite: datasets, runs, votes, active model
-├── models/
-│   ├── qwen2.5-0.5b-instruct-4bit/     downloaded 4-bit MLX base model
-│   └── fused/&lt;RUN&gt;/                    fused standalone model (mlx_lm fuse)
-├── datasets/&lt;id&gt;.jsonl                 validated, de-duplicated datasets
-├── runs/&lt;RUN&gt;/
-│   ├── config.json                     full train config (+ checkpoint/fuse metadata)
-│   ├── train.jsonl · valid.jsonl        exact rows used by this run
-│   ├── metrics.json                    train/valid points, logs, checkpoints, verdict
-│   ├── brain.json                      probe prompt, base probs, per-step snapshots
-│   ├── trainer.log                     raw MLX-LM output
-│   ├── probe/                          forward-pass probe results
-│   └── checkpoints/                    step_XXXX.safetensors + final.safetensors
-├── adapters/&lt;RUN&gt;/adapters.safetensors active LoRA adapter
-└── exports/crucible-&lt;RUN&gt;-bundle.{zip,json}</code></pre>
-
-  <h3>Commands</h3>
-  <table>
-    <thead><tr><th style="width:44%">Command</th><th>What it does</th></tr></thead>
-    <tbody>
-      <tr><td><code>./run.sh</code></td><td>Start the app on 127.0.0.1:7860 (creates venv/installs on first run).</td></tr>
-      <tr><td><code>CRUCIBLE_PORT=7870 ./run.sh</code></td><td>Start on another port.</td></tr>
-      <tr><td><code>.venv/bin/python -m pytest tests/ -q</code></td><td>21 unit tests.</td></tr>
-      <tr><td><code>.venv/bin/python scripts/smoke_test.py --no-spawn --cleanup</code></td><td>Full live acceptance test; cleans only its own runs/dataset.</td></tr>
-      <tr><td><code>.venv/bin/python scripts/smoke_test.py --url http://127.0.0.1:7870</code></td><td>Run the smoke test against another server URL.</td></tr>
-      <tr><td><code>python3 scripts/build_guide.py</code></td><td>Rebuild <code>docs/Crucible-User-Guide.pdf</code> from <code>docs/guide.html</code> and <code>screenshots/</code>.</td></tr>
+      <tr><td><code>crucible</code> not found</td><td>Add <code>~/.local/bin</code> to your PATH: <code>export PATH="$HOME/.local/bin:$PATH"</code>, then open a new terminal.</td></tr>
+      <tr><td>Port already in use</td><td><code>crucible --port 7870</code>. If Crucible is already healthy on the port, <code>crucible</code> reuses it.</td></tr>
+      <tr><td>Start training is disabled</td><td>Read the Run plan: it names the blocker (missing model, dataset too small, memory estimate too close, or another job running). Stop the API server or wait for the job.</td></tr>
+      <tr><td>ORPO / DPO locked</td><td>Install requirements so <code>mlx-lm-lora</code> is present, then restart Crucible. The card states the install hint when missing.</td></tr>
+      <tr><td>Data Maker cloud request fails</td><td>Check provider, model name, key and (for custom) base URL. Your key is not saved; re-enter it for the next attempt. Use Copy prompt to stay offline.</td></tr>
+      <tr><td>API returns 401 / 429</td><td>401: missing or wrong bearer key. 429: that key reached its daily limit; wait until tomorrow or raise the limit on Serve.</td></tr>
+      <tr><td>Fused copy stale</td><td>You changed the active checkpoint after fusing. Re-fuse from Serve or Run, or switch the checkpoint back.</td></tr>
+      <tr><td>Model download interrupted</td><td>The job is marked failed with the error. Press Download again; Hugging Face caches partial files.</td></tr>
+      <tr><td>Guide link</td><td><code>/guide</code> serves this document as PDF (or as HTML when the PDF is absent). The source is <code>docs/guide.html</code>.</td></tr>
+      <tr><td>Start clean</td><td>Stop Crucible and remove <code>~/.crucible</code> (or move it aside). To keep models, delete only <code>app.db</code> and the runs/adapters/fused/datasets/exports you do not need.</td></tr>
     </tbody>
   </table>
 
-  <h3>App API (127.0.0.1:7860)</h3>
-  <table>
-    <thead><tr><th style="width:38%">Endpoint</th><th>Purpose</th></tr></thead>
-    <tbody>
-      <tr><td><code>GET /api/health</code></td><td>Health check.</td></tr>
-      <tr><td><code>GET /api/state</code></td><td>Models, runs, datasets, active model, job, serve state.</td></tr>
-      <tr><td><code>POST /api/models/active</code></td><td>Persist the active base model slug.</td></tr>
-      <tr><td><code>POST /api/models/download</code></td><td>Download a catalog or custom repo.</td></tr>
-      <tr><td><code>GET/POST/DELETE /api/datasets…</code></td><td>List, inspect, validate and save, delete datasets.</td></tr>
-      <tr><td><code>POST /api/train/preflight</code></td><td>Plan, warnings, RAM and time estimate for a config.</td></tr>
-      <tr><td><code>POST /api/train/start</code></td><td>Create a run and start training.</td></tr>
-      <tr><td><code>GET /api/runs</code> · <code>GET /api/runs/{id}</code></td><td>List runs / run detail with metrics, checkpoints, brain meta.</td></tr>
-      <tr><td><code>GET /api/runs/{id}/brain</code> · <code>/valid</code></td><td>Brain snapshots and held-out prompts.</td></tr>
-      <tr><td><code>DELETE /api/runs/{id}</code></td><td>Delete run, adapter, fused copy and bundle (blocked while busy).</td></tr>
-      <tr><td><code>POST /api/runs/{id}/fuse</code></td><td>Fuse the active checkpoint with <code>mlx_lm fuse</code>.</td></tr>
-      <tr><td><code>POST /api/runs/{id}/checkpoint</code></td><td>Switch active adapter to a step or <code>final</code>.</td></tr>
-      <tr><td><code>POST /api/runs/{id}/resume</code></td><td>Create a refined run from latest weights with extra iterations/lr.</td></tr>
-      <tr><td><code>GET /api/runs/{id}/proof</code></td><td>Verify artifacts, checks, logs, manifest, commands.</td></tr>
-      <tr><td><code>POST /api/runs/{id}/export</code> · <code>GET …/export/download</code></td><td>Build the portable bundle zip / download it.</td></tr>
-      <tr><td><code>DELETE /api/runs/{id}/fused</code></td><td>Remove fused copy and bundle files.</td></tr>
-      <tr><td><code>POST /api/job/stop</code></td><td>Stop the active managed job.</td></tr>
-      <tr><td><code>POST /api/evaluate</code> · <code>POST /api/votes</code> · <code>GET /api/votes/{id}</code></td><td>Base vs adapter answers, store and read votes.</td></tr>
-      <tr><td><code>POST /api/chat</code></td><td>Streaming chat (SSE) against base, adapter or fused.</td></tr>
-      <tr><td><code>POST /api/serve/start</code> · <code>/stop</code> · <code>/test</code></td><td>Start, stop, and test the managed local API server.</td></tr>
-      <tr><td><code>POST /api/serve/probe</code></td><td>Loopback-only real request used by the API tester page.</td></tr>
-      <tr><td><code>GET /guide</code></td><td>Serves <code>docs/Crucible-User-Guide.pdf</code>.</td></tr>
-    </tbody>
-  </table>
-
-  <h3>Managed API (127.0.0.1:8080, bearer key)</h3>
-  <table>
-    <thead><tr><th style="width:38%">Endpoint</th><th>Purpose</th></tr></thead>
-    <tbody>
-      <tr><td><code>GET /health</code></td><td>No auth; liveness.</td></tr>
-      <tr><td><code>GET /v1/models</code></td><td>Lists model <code>crucible</code>.</td></tr>
-      <tr><td><code>POST /v1/chat/completions</code></td><td>Chat completions (stream or non-stream).</td></tr>
-    </tbody>
-  </table>
-
-  <p class="footer-note">Crucible · User guide · December 2026 · Built from the repository at <code>docs/guide.html</code>. Screenshots show the real showcase run <code>RUN_001</code> on an Apple M5 MacBook Air with 16 GB unified memory. Product limits in section 19 apply.</p>
-</section>
-
+  <p class="footer-note">Crucible · User guide · Built from <code>docs/guide.html</code>. Screenshots are real captures of the app with local runtime data on an Apple M5 MacBook Air, 16 GB unified memory. The exact comparison: “LLaMA-Factory targets NVIDIA GPUs. Mac support is limited and community-reported. Crucible is built for Apple Silicon first, using MLX.”</p>
+</div>
 </body>
 </html>

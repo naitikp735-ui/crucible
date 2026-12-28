@@ -1,4 +1,6 @@
 mlx-lm==0.32.2
+mlx-lm-lora==5.10.2
+datasets==5.2.0
 fastapi
 uvicorn
 huggingface_hub

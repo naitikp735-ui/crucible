@@ -1,6 +1,6 @@
-// Train: preflight plan + config, then live run with Loss and Brain tabs and replay.
+// Train: method picker, basics + collapsible Advanced, live preflight plan, then live run view.
 import { api, getWizard, setWizard } from '../api.js';
-import { icon, esc, toast, fmtLoss, fmtNum, fmtInt, fmtPct, fmtDuration, fmtClock, fmtDateTime, fmtBytes, spinner, renderErrorPanel, copyText, confirmDialog } from '../ui.js';
+import { icon, esc, toast, fmtLoss, fmtNum, fmtInt, fmtDuration, fmtClock, fmtDateTime, fmtBytes, spinner, renderErrorPanel, copyText, confirmDialog, helpDot } from '../ui.js';
 import { LossChart } from '../charts.js';
 import { BrainRenderer, confidenceStripHtml } from '../brainview.js';
 
@@ -17,6 +17,21 @@ export function mount(el, ctx, params) {
 // CONFIG MODE
 // =====================================================================
 
+const RECOMMENDED = {
+  method: 'sft',
+  epochs: 3,
+  batch_size: 1,
+  max_seq_length: 512,
+  learning_rate: 0.0001,
+  rank: 8,
+  dropout: 0,
+  lr_schedule: 'constant',
+  warmup: 0,
+  grad_accumulation_steps: 1,
+  save_every: 0,
+  seed: 0,
+};
+
 function mountConfig(el, ctx) {
   let state = ctx.getState();
   let optsSig = '';
@@ -27,93 +42,132 @@ function mountConfig(el, ctx) {
   let debounce = null;
   let lastJobSig = '';
   let starting = false;
+  let methodId = 'sft';
+  let stateRefModels = [];
 
   el.innerHTML = `
     <div class="page-head">
       <div>
-        <div class="eyebrow"><span class="eyebrow-rule"></span>Training</div>
-        <h1>Configure, preflight, train.</h1>
-        <p class="lede">LoRA fine-tuning runs through MLX on Apple silicon. Nothing starts until the preflight plan is clear: usable rows, masked prompt tokens, trainable parameters and memory.</p>
+        <div class="eyebrow">Train</div>
+        <h2 class="page-title">Train on this Mac</h2>
+        <p class="lede">Pick a method, base model and dataset. Crucible validates the rows, estimates memory and time before anything starts, then runs LoRA training through MLX in the background.</p>
       </div>
     </div>
     <div id="train-banner"></div>
     <div class="train-config-grid">
       <section class="panel config-panel" aria-label="Training configuration">
-        <div class="panel-head"><span class="mono-label">01 / Run configuration</span><span class="mono-tag">LoRA · SFT · <span id="cfg-rank-tag">rank 8</span></span></div>
+        <div class="panel-head">
+          <div><span class="section-label">Run settings</span></div>
+          <button class="btn btn-ghost btn-sm" id="cfg-recommended" type="button" title="Reset to safe defaults">${icon('wand', 13)} Recommended</button>
+        </div>
         <div class="panel-body">
           <form id="cfg-form" novalidate>
+            <div class="field" style="margin-bottom:14px">
+              <span class="setting-label"><label>Training method</label>${helpDot('method', state.help, 'Training method')}</span>
+              <div class="method-grid" id="cfg-methods" role="radiogroup" aria-label="Training method"></div>
+              <p class="help" id="method-note"></p>
+            </div>
+
             <div class="form-grid">
               <div class="field span-2">
-                <label for="cfg-model">Base model</label>
+                <label class="setting-label" for="cfg-model">Base model ${helpDot('model', state.help, 'Base model')}</label>
                 <select class="select" id="cfg-model"></select>
-                <p class="help">Defaults to your active base model. Only downloaded 4-bit MLX models are listed.</p>
               </div>
               <div class="field span-2">
-                <label for="cfg-dataset">Dataset</label>
+                <label class="setting-label" for="cfg-dataset">Dataset ${helpDot('dataset', state.help, 'Dataset')}</label>
                 <select class="select" id="cfg-dataset"></select>
-                <p class="help">A fresh 90/10 train/valid split is written into the run folder.</p>
-              </div>
-              <div class="field span-2">
-                <div class="label-row"><label for="cfg-iters">Iterations</label><div class="preset-group" role="group" aria-label="Iteration presets">
-                  <button type="button" class="preset" data-preset="60">60 · quick</button>
-                  <button type="button" class="preset" data-preset="120">120 · standard</button>
-                  <button type="button" class="preset" data-preset="300">300 · deeper</button>
-                  <button type="button" class="preset" data-preset="600">600 · long</button>
-                </div></div>
-                <input class="input mono-input" id="cfg-iters" type="number" min="5" max="2000" step="1" value="120" inputmode="numeric">
-                <p class="help">Custom up to 2000. Checkpoints + brain snapshots save every <span id="cfg-save-every">20</span> iterations. You can refine any finished or stopped run later from its best checkpoint.</p>
               </div>
               <div class="field">
-                <label for="cfg-lr">Learning rate</label>
-                <select class="select" id="cfg-lr">
-                  <option value="0.00005">5e-5 · gentle</option>
-                  <option value="0.0001" selected>1e-4 · default</option>
-                  <option value="0.0002">2e-4 · faster</option>
-                  <option value="0.0003">3e-4 · aggressive</option>
-                </select>
+                <label class="setting-label" for="cfg-epochs">Epochs ${helpDot('epochs', state.help, 'Epochs')}</label>
+                <input class="input mono-input" id="cfg-epochs" type="number" min="0.5" max="50" step="0.5" value="3" inputmode="decimal">
+                <span class="label-hint">← converted to iterations automatically</span>
               </div>
               <div class="field">
-                <label for="cfg-rank">LoRA rank</label>
-                <select class="select" id="cfg-rank">
-                  <option value="8" selected>8 · light, fast</option>
-                  <option value="16">16 · more capacity</option>
-                  <option value="32">32 · largest adapter</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="cfg-layers">LoRA layers <span class="label-hint">last N layers</span></label>
-                <input class="input mono-input" id="cfg-layers" type="number" min="1" max="36" step="1" value="8" inputmode="numeric">
-                <label class="check-row" for="cfg-all-layers"><input type="checkbox" id="cfg-all-layers"> <span>Apply LoRA to all layers</span></label>
-              </div>
-              <div class="field">
-                <label for="cfg-batch">Batch size</label>
+                <label class="setting-label" for="cfg-batch">Batch size ${helpDot('batch_size', state.help, 'Batch size')}</label>
                 <select class="select" id="cfg-batch">
                   <option value="1" selected>1 · safest on 16 GB</option>
                   <option value="2">2</option>
                   <option value="4">4 · more memory</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="cfg-grad">Gradient accumulation</label>
-                <select class="select" id="cfg-grad">
-                  <option value="1" selected>1 · update every batch</option>
-                  <option value="2">2 · larger effective batch</option>
-                  <option value="4">4</option>
-                  <option value="8">8</option>
-                </select>
-                <p class="help">Smoother updates without extra memory. Uses more time per step.</p>
-              </div>
-              <div class="field">
-                <label for="cfg-maxseq">Max sequence length</label>
-                <select class="select" id="cfg-maxseq">
-                  <option value="256">256 tokens</option>
-                  <option value="512" selected>512 tokens</option>
-                  <option value="768">768 tokens</option>
-                  <option value="1024">1024 tokens</option>
+                  <option value="8">8 · plenty of RAM only</option>
                 </select>
               </div>
             </div>
-            <div class="form-foot-note">${icon('info', 14)} <span>Prompt tokens are masked; loss is computed on assistant completions only. Rank and layer count are fixed once a run starts — refine later from its best checkpoint with more iterations. Adapters and checkpoints stay in <code>data/adapters/</code> and <code>data/runs/</code>.</span></div>
+
+            <div class="adv-section">
+              <button class="adv-toggle" type="button" id="cfg-adv-toggle" aria-expanded="false" aria-controls="cfg-adv-body">Advanced settings ${icon('chevron', 14)}</button>
+              <div class="adv-body" id="cfg-adv-body" hidden>
+                <div class="form-grid">
+                  <div class="field">
+                    <label class="setting-label" for="cfg-lr">Learning rate ${helpDot('learning_rate', state.help, 'Learning rate')}</label>
+                    <select class="select" id="cfg-lr">
+                      <option value="0.00005">5e-5 · gentle</option>
+                      <option value="0.0001" selected>1e-4 · default</option>
+                      <option value="0.0002">2e-4 · faster</option>
+                      <option value="0.0003">3e-4 · aggressive</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="setting-label" for="cfg-rank">LoRA rank ${helpDot('rank', state.help, 'LoRA rank')}</label>
+                    <select class="select" id="cfg-rank">
+                      <option value="8" selected>8 · light, fast</option>
+                      <option value="16">16 · more capacity</option>
+                      <option value="32">32 · largest adapter</option>
+                      <option value="64">64 · experimental</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="setting-label" for="cfg-dropout">LoRA dropout ${helpDot('dropout', state.help, 'LoRA dropout')}</label>
+                    <input class="input mono-input" id="cfg-dropout" type="number" min="0" max="0.5" step="0.01" value="0" inputmode="decimal">
+                  </div>
+                  <div class="field">
+                    <label class="setting-label" for="cfg-lr-schedule">LR schedule ${helpDot('lr_schedule', state.help, 'LR schedule')}</label>
+                    <select class="select" id="cfg-lr-schedule">
+                      <option value="constant" selected>Constant</option>
+                      <option value="cosine">Cosine decay</option>
+                      <option value="linear">Linear decay</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="setting-label" for="cfg-warmup">Warmup steps ${helpDot('warmup', state.help, 'Warmup steps')}</label>
+                    <input class="input mono-input" id="cfg-warmup" type="number" min="0" max="500" step="1" value="0" inputmode="numeric">
+                  </div>
+                  <div class="field">
+                    <label class="setting-label" for="cfg-grad">Gradient accumulation ${helpDot('grad_accumulation_steps', state.help, 'Gradient accumulation')}</label>
+                    <select class="select" id="cfg-grad">
+                      <option value="1" selected>1 · update every batch</option>
+                      <option value="2">2</option>
+                      <option value="4">4</option>
+                      <option value="8">8</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="setting-label" for="cfg-maxseq">Max sequence length ${helpDot('max_seq_length', state.help, 'Max sequence length')}</label>
+                    <select class="select" id="cfg-maxseq">
+                      <option value="256">256 tokens</option>
+                      <option value="512" selected>512 tokens</option>
+                      <option value="768">768 tokens</option>
+                      <option value="1024">1024 tokens</option>
+                      <option value="2048">2048 tokens</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label class="setting-label" for="cfg-layers">LoRA layers ${helpDot('num_layers', state.help, 'LoRA layers')}</label>
+                    <input class="input mono-input" id="cfg-layers" type="number" min="1" max="36" step="1" value="8" inputmode="numeric">
+                    <label class="check-row" for="cfg-all-layers"><input type="checkbox" id="cfg-all-layers"> <span>Apply LoRA to all layers</span></label>
+                  </div>
+                  <div class="field">
+                    <label class="setting-label" for="cfg-save-every">Save steps ${helpDot('save_every', state.help, 'Save steps')}</label>
+                    <input class="input mono-input" id="cfg-save-every" type="number" min="0" max="500" step="1" value="0" inputmode="numeric">
+                    <span class="label-hint">0 = automatic spacing</span>
+                  </div>
+                  <div class="field">
+                    <label class="setting-label" for="cfg-seed">Seed ${helpDot('seed', state.help, 'Seed')}</label>
+                    <input class="input mono-input" id="cfg-seed" type="number" min="0" max="100000" step="1" value="0" inputmode="numeric">
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="form-foot-note">${icon('info', 14)} <span>Prompt tokens are masked; loss is computed on assistant completions only. Rank and layer count stay fixed once a run starts — refine later from its best checkpoint. Data lives in <code>~/.crucible</code>.</span></div>
           </form>
         </div>
       </section>
@@ -122,6 +176,26 @@ function mountConfig(el, ctx) {
 
   const $ = sel => el.querySelector(sel);
   const form = $('#cfg-form');
+
+  function renderMethods() {
+    const methods = state.methods?.length ? state.methods : [{ id: 'sft', label: 'LoRA (SFT)', available: true, locked: false, recommended: true, summary: 'Learn example answers with LoRA.' }];
+    if (!methods.some(m => m.id === methodId && m.available)) methodId = 'sft';
+    const box = $('#cfg-methods');
+    box.innerHTML = methods.map(m => {
+      const selected = m.id === methodId;
+      const locked = m.locked || !m.available;
+      return `<button type="button" class="method-card ${selected ? 'selected' : ''} ${locked ? 'locked' : ''}" data-method="${esc(m.id)}"
+        role="radio" aria-checked="${selected}" ${locked ? 'disabled' : ''}>
+        <strong>${esc(m.label)} ${m.recommended ? '<span class="method-rec">Recommended</span>' : ''}${locked ? `<span class="method-lock">${icon('lock', 11)} ${esc(m.locked_reason || m.reason || 'Locked')}</span>` : ''}</strong>
+        <small>${esc(m.summary || '')}</small>
+      </button>`;
+    }).join('');
+    const cur = methods.find(m => m.id === methodId);
+    const note = $('#method-note');
+    if (note) note.textContent = cur?.needs_preference
+      ? 'Preference methods learn from prompt / chosen / rejected rows. Your dataset must contain them (or export edited feedback as a preference file).'
+      : 'LoRA (SFT) learns the completion of each row — works with chat, CSV and multi-turn datasets.';
+  }
 
   function fillOptions(s) {
     stateRefModels = (s.models || []).filter(m => m.downloaded && m.kind !== 'fused');
@@ -139,50 +213,80 @@ function mountConfig(el, ctx) {
     else if (models.length) mSel.value = models[0].slug;
     if (datasets.some(d => d.id === prevDataset)) dSel.value = prevDataset;
     else if (datasets.length) dSel.value = datasets[0].id;
-    const selectedModel = models.find(m => m.slug === mSel.value);
-    if (selectedModel?.layers) { $('#cfg-layers').max = String(selectedModel.layers); if (Number($('#cfg-layers').value) > selectedModel.layers) $('#cfg-layers').value = String(selectedModel.layers); }
-    if (selectedModel?.slug) setWizard({ model: selectedModel.slug });
+    syncModelLayers(true);
+    if (mSel.value) setWizard({ model: mSel.value });
     if (dSel.value) setWizard({ datasetId: dSel.value });
   }
 
   function modelInfo(slug) {
     return (stateRefModels || []).find(m => m.slug === slug) || null;
   }
-  let stateRefModels = [];
+
+  function syncModelLayers(resetValue) {
+    const m = modelInfo($('#cfg-model').value);
+    const total = Number(m?.layers) || 24;
+    const inp = $('#cfg-layers');
+    inp.max = String(total);
+    if (resetValue && !$('#cfg-all-layers').checked) {
+      const cur = Number(inp.value) || 8;
+      if (cur > total) inp.value = String(total);
+    }
+    if (Number(inp.value) > total) inp.value = String(total);
+  }
 
   function layerCount() {
-    const sel = $('#cfg-model').value;
-    const m = modelInfo(sel);
-    const total = Number(m?.layers) || Number($('#cfg-layers').max) || 24;
+    const m = modelInfo($('#cfg-model').value);
+    const total = Number(m?.layers) || 24;
     if ($('#cfg-all-layers')?.checked) return total;
-    return Number($('#cfg-layers').value);
+    return Math.max(1, Math.min(total, Number($('#cfg-layers').value) || 8));
   }
 
   function collect() {
     return {
       model: $('#cfg-model').value,
       dataset_id: $('#cfg-dataset').value,
-      iters: Number($('#cfg-iters').value),
-      learning_rate: Number($('#cfg-lr').value),
-      num_layers: layerCount(),
+      method: methodId,
+      epochs: Number($('#cfg-epochs').value),
       batch_size: Number($('#cfg-batch').value),
       max_seq_length: Number($('#cfg-maxseq').value),
+      num_layers: layerCount(),
+      learning_rate: Number($('#cfg-lr').value),
       rank: Number($('#cfg-rank').value),
+      dropout: Number($('#cfg-dropout').value) || 0,
+      lr_schedule: $('#cfg-lr-schedule').value,
+      warmup: Number($('#cfg-warmup').value) || 0,
       grad_accumulation_steps: Number($('#cfg-grad').value),
+      save_every: Number($('#cfg-save-every').value) || 0,
+      seed: Number($('#cfg-seed').value) || 0,
     };
   }
 
-  function updateSaveHint() {
-    const it = Number($('#cfg-iters').value) || 0;
-    const se = it <= 60 ? 10 : it <= 240 ? 20 : it <= 600 ? 50 : it <= 1200 ? 100 : 200;
-    const hint = $('#cfg-save-every');
-    if (hint) hint.textContent = String(se);
-    el.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('active', Number(b.dataset.preset) === it));
+  function applyRecommended() {
+    methodId = RECOMMENDED.method;
+    $('#cfg-epochs').value = RECOMMENDED.epochs;
+    $('#cfg-batch').value = String(RECOMMENDED.batch_size);
+    $('#cfg-maxseq').value = String(RECOMMENDED.max_seq_length);
+    $('#cfg-lr').value = String(RECOMMENDED.learning_rate);
+    $('#cfg-rank').value = String(RECOMMENDED.rank);
+    $('#cfg-dropout').value = RECOMMENDED.dropout;
+    $('#cfg-lr-schedule').value = RECOMMENDED.lr_schedule;
+    $('#cfg-warmup').value = RECOMMENDED.warmup;
+    $('#cfg-grad').value = String(RECOMMENDED.grad_accumulation_steps);
+    $('#cfg-save-every').value = RECOMMENDED.save_every;
+    $('#cfg-seed').value = RECOMMENDED.seed;
+    $('#cfg-all-layers').checked = false;
+    const m = modelInfo($('#cfg-model').value);
+    $('#cfg-layers').value = String(Math.min(8, Number(m?.layers) || 8));
+    renderMethods();
+    updateLayersState();
+    toast('Recommended settings applied.', 'info');
+    onFieldChange();
+  }
+
+  function updateLayersState() {
     const all = $('#cfg-all-layers');
     const layersInput = $('#cfg-layers');
     if (all && layersInput) layersInput.disabled = all.checked;
-    const rank = Number($('#cfg-rank').value) || 8;
-    const tag = $('#cfg-rank-tag'); if (tag) tag.textContent = `rank ${rank}`;
   }
 
   function renderBanner(s) {
@@ -192,14 +296,14 @@ function mountConfig(el, ctx) {
     lastJobSig = sig;
     const b = $('#train-banner');
     if (job && job.status === 'running' && job.kind === 'train') {
-      b.innerHTML = `<div class="job-banner running compact">
+      b.innerHTML = `<div class="job-banner running" style="margin-bottom:14px">
         <div class="job-banner-top"><div class="job-banner-title">${spinner()}<strong>${esc(job.label)} is training now</strong></div>
           <a class="btn btn-secondary btn-sm" href="#/train/${esc(job.ref)}">Open live run ${icon('arrow', 13)}</a></div>
         <div class="progress"><span style="width:${Math.max(0, Math.min(100, Number(job.progress?.pct) || 0))}%"></span></div>
         <div class="job-banner-foot"><span>${esc(job.progress?.detail || 'starting…')}</span></div>
       </div>`;
     } else if (job && job.status === 'running') {
-      b.innerHTML = `<div class="job-banner compact"><div class="job-banner-top"><div class="job-banner-title">${spinner()}<strong>${esc(job.label)} is running</strong></div><span class="mono-tag">One job at a time — training unlocks when it finishes.</span></div></div>`;
+      b.innerHTML = `<div class="job-banner" style="margin-bottom:14px"><div class="job-banner-top"><div class="job-banner-title">${spinner()}<strong>${esc(job.label)} is running</strong></div><span class="mono-tag">One job at a time — training unlocks when it finishes.</span></div></div>`;
     } else {
       b.innerHTML = '';
     }
@@ -210,13 +314,17 @@ function mountConfig(el, ctx) {
     const body = collect();
     if (!body.model || !body.dataset_id) {
       preflight = null; planLoading = false; planError = '';
-      renderPlanError('Download a model and save a dataset first, then the preflight plan will appear here.');
+      renderPlanError('Download a model and save a dataset first, then the run plan will appear here.', true);
+      return;
+    }
+    if (!Number.isFinite(body.epochs) || body.epochs < 0.5) {
+      renderPlanError('Epochs must be at least 0.5.', true);
       return;
     }
     const token = ++planToken;
     planLoading = true; planError = '';
     const wrap = $('#plan-wrap');
-    if (!preflight) wrap.innerHTML = `<section class="panel plan-panel"><div class="panel-head"><span class="mono-label">02 / Preflight plan</span><span class="mono-tag">Checking…</span></div><div class="panel-body plan-loading">${spinner('Validating rows, tokenizer and memory budget…')}</div></section>`;
+    if (!preflight) wrap.innerHTML = `<section class="panel plan-panel"><div class="panel-head"><span class="section-label">Run plan</span><span class="mono-tag">Checking…</span></div><div class="panel-body plan-loading">${spinner('Validating rows, tokenizer and memory budget…')}</div></section>`;
     else wrap.querySelector('.plan-panel')?.classList.add('refreshing');
     try {
       const plan = await api('/api/train/preflight', { method: 'POST', body });
@@ -231,10 +339,18 @@ function mountConfig(el, ctx) {
     }
   }
 
-  function renderPlanError(msg) {
+  function renderPlanError(msg, missingData = false) {
     const wrap = $('#plan-wrap');
     if (!wrap) return;
-    wrap.innerHTML = `<section class="panel plan-panel"><div class="panel-head"><span class="mono-label">02 / Preflight plan</span><span class="tag tag-red">Not ready</span></div><div class="panel-body"><div class="inline-error">${icon('warn', 15)}<span>${esc(msg)}</span></div><div class="plan-actions"><a class="btn btn-ghost btn-sm" href="#/models">Open Models</a><a class="btn btn-ghost btn-sm" href="#/datasets">Open Datasets</a></div></div></section>`;
+    wrap.innerHTML = `<section class="panel plan-panel"><div class="panel-head"><span class="section-label">Run plan</span><span class="tag tag-red">Not ready</span></div><div class="panel-body">
+      <div class="inline-error">${icon('warn', 15)}<span>${esc(msg)}</span></div>
+      <div class="plan-actions">${missingData ? `<a class="btn btn-ghost btn-sm" href="#/models">Open Models</a><a class="btn btn-ghost btn-sm" href="#/datasets">Open Data</a>` : ''}</div>
+    </div></section>`;
+  }
+
+  function fmtEst(t) {
+    if (!t || !t.seconds_min) return '—';
+    return `${fmtDuration(t.seconds_min)} – ${fmtDuration(t.seconds_max)}`;
   }
 
   function renderPlan(p) {
@@ -243,23 +359,24 @@ function mountConfig(el, ctx) {
     const st = p.stats, tr = p.trainable, ram = p.ram, cfg = p.config;
     const ramPct = ram.available_gb ? Math.min(100, (ram.estimated_gb / ram.available_gb) * 100) : 0;
     const ready = p.can_start && !starting;
-    wrap.innerHTML = `<section class="panel plan-panel ${p.can_start ? '' : 'blocked'}">
+    const cmdOpen = wrap.querySelector('.cmd-preview')?.open;
+    wrap.innerHTML = `<section class="panel plan-panel">
       <div class="panel-head">
-        <div><span class="mono-label">02 / Preflight plan</span><h2 class="panel-title">${esc(p.model.label)} × ${esc(p.dataset.name)}</h2></div>
-        <span class="tag ${p.can_start ? 'tag-lime' : 'tag-red'}">${p.can_start ? 'Ready to run' : 'Blocked'}</span>
+        <div><span class="section-label">Run plan</span><div class="panel-sub" style="margin-top:2px">${esc(p.model.label)} × ${esc(p.dataset.name)}</div></div>
+        <span class="tag ${p.can_start ? 'tag-lime' : 'tag-red'}">${p.can_start ? `${icon('check', 11)} Ready to run` : 'Blocked'}</span>
       </div>
       <div class="panel-body">
-        ${p.blocker ? `<div class="blocker">${icon('warn', 16)}<div><strong>Can't start yet</strong><p>${esc(p.blocker)}</p></div></div>` : ''}
+        ${p.blocker ? `<div class="blocker" style="margin-bottom:12px">${icon('warn', 16)}<div><strong>Can't start yet</strong><p>${esc(p.blocker)}</p></div></div>` : ''}
         <div class="plan-grid">
           <div class="plan-cell"><span class="mono-label">Usable rows</span><b>${fmtInt(st.valid)}<small>/${fmtInt(st.rows_in)}</small></b><small>${st.oversized ? `${st.oversized} oversized dropped` : 'none oversized'}</small></div>
-          <div class="plan-cell"><span class="mono-label">Train / valid</span><b>${fmtInt(st.train_rows)}<small> / ${fmtInt(st.valid_rows)}</small></b><small>90 / 10 split, seed 0</small></div>
-          <div class="plan-cell"><span class="mono-label">Epochs</span><b>${Number(p.epochs).toFixed(2)}</b><small>${st.train_rows} rows · batch ${cfg.batch_size}</small></div>
+          <div class="plan-cell"><span class="mono-label">Train / valid</span><b>${fmtInt(st.train_rows)}<small> / ${fmtInt(st.valid_rows)}</small></b><small>90 / 10 split</small></div>
+          <div class="plan-cell"><span class="mono-label">Epochs → iterations</span><b>${Number(p.epochs).toFixed(2)}<small> ep · ${p.iterations} iters</small></b><small>batch ${cfg.batch_size}${cfg.grad_accumulation_steps > 1 ? ` × accum ${cfg.grad_accumulation_steps}` : ''}</small></div>
           <div class="plan-cell"><span class="mono-label">Trainable</span><b>${Number(tr.pct).toFixed(2)}<small>%</small></b><small>${fmtInt(tr.trainable)} params · rank ${tr.rank}</small></div>
-          <div class="plan-cell span-2"><span class="mono-label">Estimated memory</span><b>${fmtNum(ram.estimated_gb, 2)}<small>GB / ${fmtNum(ram.available_gb, 1)} GB free</small></b>
+          <div class="plan-cell span-2"><span class="mono-label">Estimated memory</span><b>${fmtNum(ram.estimated_gb, 2)}<small> GB / ${fmtNum(ram.available_gb, 1)} GB free</small></b>
             <div class="mini-meter"><span style="width:${ramPct.toFixed(1)}%"></span></div><small>weights ${ram.weights_gb} GB + activations estimate</small></div>
-          <div class="plan-cell span-2"><span class="mono-label">Checkpoints &amp; probes</span><b>${cfg.iters} iters <small>· save every ${cfg.save_every}</small></b><small>${Math.floor(cfg.iters / cfg.save_every)} checkpoints → real brain snapshots · ${cfg.steps_per_report > 0 ? `loss logged every ${cfg.steps_per_report} iters` : ''}</small></div>
-          <div class="plan-cell"><span class="mono-label">Adapter &amp; recipe</span><b>Rank ${tr.rank} <small>· grad accum ${cfg.grad_accumulation_steps || 1}</small></b><small>${tr.trained_layers} of ${tr.layers} layers · ~${Number(tr.adapter_mb || 0).toFixed(1)} MB adapter</small></div>
-          <div class="plan-cell"><span class="mono-label">Estimated time</span><b>${p.time_est?.seconds_min ? `${p.time_est.seconds_min}–${p.time_est.seconds_max}s` : '—'} <small>${p.time_est?.basis === 'earlier runs on this model' ? 'from your runs' : 'rough'}</small></b><small>${p.time_est?.basis === 'earlier runs on this model' ? 'refined from finished runs on this model' : 'rough model-size estimate · refined after your first run'}</small></div>
+          <div class="plan-cell span-2"><span class="mono-label">Time estimate</span><b>${esc(fmtEst(p.time_est))}</b><small>${p.time_est?.basis === 'earlier runs on this model' ? 'refined from finished runs on this model' : 'rough estimate · refined from your first finished run'}</small></div>
+          <div class="plan-cell"><span class="mono-label">Save spacing</span><b>${cfg.save_every}<small> iters</small></b><small>${Math.floor(cfg.iters / cfg.save_every)} checkpoints + replays</small></div>
+          <div class="plan-cell"><span class="mono-label">Adapter</span><b>${Number(tr.adapter_mb || 0).toFixed(1)}<small> MB</small></b><small>${tr.trained_layers} of ${tr.layers} layers · ${esc((p.method || {}).label || cfg.method || 'LoRA')}</small></div>
         </div>
         <div class="plan-rules">
           <span>${icon('check', 12)} prompt tokens masked</span>
@@ -269,16 +386,18 @@ function mountConfig(el, ctx) {
         </div>
         ${p.warnings?.length ? `<div class="plan-warnings">${p.warnings.map(w => `<div>${icon('warn', 14)}<span>${esc(w)}</span></div>`).join('')}</div>` : ''}
         <div class="plan-samples">
-          <div class="plan-subhead"><span class="mono-label">Sample rows · masked vs trained</span><span class="mono-tag">first ${p.samples.length} usable rows</span></div>
-          ${p.samples.map((sm, i) => `<div class="plan-sample">
+          <div class="plan-subhead"><span class="mono-label">Dataset preview · masked vs trained</span><span class="mono-tag">first ${Math.min(2, p.samples.length)} usable rows</span></div>
+          ${p.samples.slice(0, 2).map((sm, i) => `<div class="plan-sample">
             <div class="ps-idx">${String(i + 1).padStart(2, '0')}</div>
-            <div class="ps-col masked"><span class="fp-tag">Masked · Prompt</span><p>${esc(sm.masked)}</p></div>
+            <div class="ps-col masked"><span class="fp-tag">Masked · Prompt</span>${sm.system ? `<span class="preview-system">System: ${esc(sm.system)}</span>` : ''}<p>${esc(sm.masked)}</p>
+              ${sm.multi_turn || sm.note ? `<div class="ps-meta">${sm.multi_turn ? '<span class="turn-badge">multi-turn</span>' : ''}${sm.note ? `<span class="mono-tag">${esc(sm.note)}</span>` : ''}</div>` : ''}</div>
             <div class="ps-col trained"><span class="fp-tag lime">Trained · Completion</span><p>${esc(sm.trained)}</p></div>
           </div>`).join('')}
         </div>
+        <details class="cmd-preview"${cmdOpen ? ' open' : ''}><summary>Command preview (what MLX runs)</summary><pre class="code-block" tabindex="0"><code>${esc(p.command_preview || '')}</code></pre></details>
         <div class="plan-actions">
           <button class="btn btn-primary btn-lg" id="start-train" data-start-train ${ready ? '' : 'disabled'}>${starting ? spinner('Starting…') : `${icon('play', 14)} Start training`}</button>
-          ${!p.can_start && p.blocker ? `<span class="plan-block-note">${esc(p.blocker)}</span>` : `<span class="plan-block-note">${cfg.iters} iterations · rank ${tr.rank} · ~${Number(tr.adapter_mb || 0).toFixed(1)} MB adapter · runs in the background</span>`}
+          ${!p.can_start && p.blocker ? `<span class="plan-block-note">${esc(p.blocker)}</span>` : `<span class="plan-block-note">${p.iterations} iterations · rank ${tr.rank} · runs in the background</span>`}
         </div>
       </div>
     </section>`;
@@ -306,23 +425,35 @@ function mountConfig(el, ctx) {
   }
 
   const onFieldChange = () => {
-    updateSaveHint();
     const m = $('#cfg-model').value, d = $('#cfg-dataset').value;
     if (m || d) setWizard({ ...(m ? { model: m } : {}), ...(d ? { datasetId: d } : {}) });
-    preflight = preflight; // keep old plan visible while refreshing
     clearTimeout(debounce);
     debounce = setTimeout(runPreflight, 280);
   };
   form.addEventListener('change', onFieldChange);
   form.addEventListener('input', onFieldChange);
   form.addEventListener('submit', e => e.preventDefault());
-  form.querySelectorAll('[data-preset]').forEach(btn => btn.addEventListener('click', () => {
-    $('#cfg-iters').value = btn.dataset.preset;
+  $('#cfg-methods').addEventListener('click', e => {
+    const btn = e.target.closest('[data-method]');
+    if (!btn || btn.disabled) return;
+    methodId = btn.dataset.method;
+    renderMethods();
     onFieldChange();
-  }));
+  });
+  $('#cfg-adv-toggle').addEventListener('click', () => {
+    const btn = $('#cfg-adv-toggle');
+    const body = $('#cfg-adv-body');
+    const open = btn.getAttribute('aria-expanded') !== 'true';
+    btn.setAttribute('aria-expanded', String(open));
+    body.hidden = !open;
+  });
+  $('#cfg-recommended').addEventListener('click', applyRecommended);
+  $('#cfg-all-layers').addEventListener('change', updateLayersState);
+  $('#cfg-model').addEventListener('change', () => syncModelLayers(true));
 
+  renderMethods();
   fillOptions(state);
-  updateSaveHint();
+  updateLayersState();
   lastJobSig = state.job && state.job.kind === 'train' && state.job.status === 'running' ? `${state.job.kind}:${state.job.ref}:${state.job.status}` : '';
   renderBanner(state);
   runPreflight();
@@ -334,7 +465,6 @@ function mountConfig(el, ctx) {
       state = s;
       fillOptions(s);
       renderBanner(s);
-      // Preflight depends on busy state and dataset/model lists; refresh when they change.
       const nextDepSig = JSON.stringify([s.job ? [s.job.kind, s.job.ref, s.job.status] : null, s.active_model || s.default_model, (s.datasets || []).map(d => d.id), (s.models || []).filter(m => m.downloaded).map(m => m.slug)]);
       if (nextDepSig !== depSig) {
         depSig = nextDepSig;
@@ -359,7 +489,6 @@ function runShell() {
     <div id="run-head"></div>
     <div id="run-stats"></div>
     <div id="run-verdict"></div>
-    <div id="run-controls"></div>
     <div class="run-tabs" role="tablist" aria-label="Run views">
       <button class="run-tab active" id="tabbtn-loss" role="tab" aria-selected="true" aria-controls="run-panel-loss" data-tab="loss">
         ${icon('train', 15)} <span>Loss</span> <span class="tab-count" id="tab-loss-count">0</span>
@@ -375,9 +504,9 @@ function runShell() {
         <div class="panel-head">
           <div><span class="mono-label">Loss curve</span><h3 class="panel-title">Training vs validation loss</h3></div>
           <div class="chart-legend">
-            <span><i class="lg-line lime"></i>Train</span>
-            <span><i class="lg-line amber dashed"></i>Valid</span>
-            <span class="mono-tag">Raw MLX logs</span>
+            <span class="lg-item"><i class="lg-line raw"></i>Raw train</span>
+            <span class="lg-item"><i class="lg-line smooth"></i>Smoothed</span>
+            <span class="lg-item"><i class="lg-line valid"></i>Validation</span>
           </div>
         </div>
         <div class="panel-body">
@@ -385,9 +514,14 @@ function runShell() {
           <div class="loss-summary" id="loss-summary"></div>
         </div>
       </section>
-      <section class="panel log-panel">
-        <div class="panel-head"><span class="mono-label">Training log</span><span class="mono-tag" id="log-count">0 ticks</span></div>
-        <div class="log-console" id="run-log" aria-label="Training log"></div>
+      <div class="panel log-toggle-row" style="padding:10px 14px">
+        <div><span class="section-label">Training log</span> <span class="mono-tag" id="log-count">0 ticks</span></div>
+        <button class="btn btn-ghost btn-sm" type="button" id="log-toggle" aria-expanded="false" aria-controls="log-panel">Show log</button>
+      </div>
+      <section class="panel log-panel" id="log-panel" hidden>
+        <div class="panel-body" style="padding:0">
+          <div class="log-console" id="run-log" aria-label="Training log"></div>
+        </div>
       </section>
     </div>
     <div id="run-panel-brain" class="tab-panel" role="tabpanel" aria-labelledby="tabbtn-brain" hidden>
@@ -417,6 +551,7 @@ function runShell() {
         <div class="panel-body" id="conf-body"></div>
       </section>
     </div>
+    <div id="run-controls"></div>
     <details class="panel proof-panel" id="run-proof-panel">
       <summary class="proof-summary">
         <div><span class="mono-label">Proof &amp; artifacts</span><h3 class="panel-title">Verify this run on disk</h3></div>
@@ -437,8 +572,6 @@ function mountRun(el, ctx, runId) {
   let proof = null, proofBusy = false, proofError = '';
   let bundleInfo = null, bundleBusy = false, refineBusy = false, ckptBusy = false;
   let lastControlsSig = '', lastProofSig = '';
-  // Listeners live on the persistent view element, so they must be aborted on route leave.
-  // Otherwise every revisit stacks another handler and one click fires N requests.
   const ac = new AbortController();
   const listen = { signal: ac.signal };
 
@@ -446,11 +579,19 @@ function mountRun(el, ctx, runId) {
   const $ = sel => el.querySelector(sel);
   chart = new LossChart($('#loss-canvas'), $('#loss-tooltip'));
   renderer = new BrainRenderer($('#brain-canvas'), $('#brain-tooltip'));
-  // Panel is hidden at init; make sure it measures once shown.
   renderer.resize();
 
-  // --- event delegation ---
   el.addEventListener('click', async e => {
+    const logBtn = e.target.closest('#log-toggle');
+    if (logBtn) {
+      const panel = $('#log-panel');
+      const open = panel.hidden;
+      panel.hidden = !open;
+      logBtn.setAttribute('aria-expanded', String(open));
+      logBtn.textContent = open ? 'Hide log' : 'Show log';
+      if (open) { const box = $('#run-log'); box.scrollTop = box.scrollHeight; }
+      return;
+    }
     const tab = e.target.closest('[data-tab]');
     if (tab) { switchTab(tab.dataset.tab); return; }
     const snapBtn = e.target.closest('[data-snap-index]');
@@ -481,7 +622,7 @@ function mountRun(el, ctx, runId) {
       const btn = e.target.closest('[data-run-fuse]');
       btn.disabled = true; btn.innerHTML = spinner('Fusing…');
       try { await api(`/api/runs/${encodeURIComponent(runId)}/fuse`, { method: 'POST' }); toast('Fusing adapter into base weights…', 'info', 'Fuse started'); await ctx.refresh(true); schedule(200); }
-      catch (err) { toast(err.message, 'error', 'Fuse not started'); btn.disabled = false; renderRun(true); }
+      catch (err) { toast(err.message, 'error', 'Fuse not started'); btn.disabled = false; renderHead(true); }
       return;
     }
     const copyBtn = e.target.closest('[data-copy-cmd]');
@@ -532,7 +673,7 @@ function mountRun(el, ctx, runId) {
     if (e.target.closest('[data-run-remove-fused]')) {
       const ok = await confirmDialog({
         title: 'Remove fused copy?',
-        body: 'This frees the standalone fused model folder (about 276 MB) but keeps the run, adapter, checkpoints, proof and any exported bundle. You can fuse again later.',
+        body: 'This frees the standalone fused model folder but keeps the run, adapter, checkpoints, proof and any exported bundle. You can fuse again later.',
         confirmLabel: 'Remove fused copy', danger: true,
       });
       if (!ok) return;
@@ -562,7 +703,7 @@ function mountRun(el, ctx, runId) {
   }, listen);
   $('#run-proof-panel')?.addEventListener('toggle', e => {
     const sum = e.currentTarget.querySelector('.proof-sum-chev');
-    if (sum) sum.innerHTML = `${e.currentTarget.open ? 'Hide details' : 'Show details'} ${icon(e.currentTarget.open ? 'chevron' : 'chevron', 14)}`;
+    if (sum) sum.innerHTML = `${e.currentTarget.open ? 'Hide details' : 'Show details'} ${icon('chevron', 14)}`;
     if (e.currentTarget.open && !proof && !proofBusy) loadProof(false);
   });
 
@@ -618,8 +759,6 @@ function mountRun(el, ctx, runId) {
       if (again && !destroyed) { again = false; schedule(60); }
     }
   }
-
-  // ---------- renderers ----------
 
   function renderRun(force = false) {
     if (!run) return;
@@ -712,12 +851,12 @@ function mountRun(el, ctx, runId) {
         ${running ? `<div class="inline-note">${spinner()} <span>Controls unlock when this run finishes or is stopped. You can still watch loss and brain snapshots below.</span></div>` : `
         <div class="control-row">
           <div class="control-main">
-            <span class="mono-label">Active checkpoint for evaluate &amp; fuse</span>
+            <span class="mono-label">Active checkpoint for test &amp; fuse</span>
             <div class="control-line">
               <select class="select" id="run-ckpt-select" ${canCheckpoint ? '' : 'disabled'} aria-label="Active checkpoint">${ckptOptions.join('')}</select>
               ${best ? `<span class="tag tag-lime">Best validation: step ${esc(best.step)} · ${fmtLoss(best.val_loss)}</span>` : ''}
             </div>
-            <p class="help">Switching copies the chosen checkpoint over <code>adapters.safetensors</code>. Evaluate and fuse use the active checkpoint.</p>
+            <p class="help">Switching copies the chosen checkpoint over <code>adapters.safetensors</code>. Test and fuse use the active checkpoint.</p>
           </div>
         </div>
         ${staleNote}
@@ -729,7 +868,7 @@ function mountRun(el, ctx, runId) {
               <button class="btn btn-secondary btn-sm" data-refine="120" ${canRefine ? '' : 'disabled'}>+120 iters</button>
               <button class="btn btn-secondary btn-sm" data-refine="300" ${canRefine ? '' : 'disabled'}>+300 iters</button>
               <span class="refine-custom"><input class="input mono-input" id="refine-iters" type="number" min="5" max="2000" step="1" value="120" aria-label="Custom extra iterations" ${canRefine ? '' : 'disabled'}><button class="btn btn-primary btn-sm" data-refine="custom" ${canRefine ? '' : 'disabled'}>Refine</button></span>
-              <select class="select select-sm" id="refine-lr" aria-label="Learning rate for refine" ${canRefine ? '' : 'disabled'}>
+              <select class="select" id="refine-lr" aria-label="Learning rate for refine" ${canRefine ? '' : 'disabled'}>
                 <option value="">Keep lr ${run.config?.learning_rate ?? run.lr}</option>
                 <option value="0.00005">5e-5 · gentler</option>
                 <option value="0.0001">1e-4</option>
@@ -743,9 +882,9 @@ function mountRun(el, ctx, runId) {
           <div class="control-main">
             <span class="mono-label">Portable bundle &amp; disk</span>
             <div class="control-line export-line">
-              <button class="btn btn-primary" data-run-export ${jobBusy || bundleBusy ? 'disabled' : ''}>${bundleBusy ? spinner('Packaging…') : `${icon('download', 14)} Download portable bundle (.zip)`}</button>
+              <button class="btn btn-secondary" data-run-export ${jobBusy || bundleBusy ? 'disabled' : ''}>${bundleBusy ? spinner('Packaging…') : `${icon('download', 14)} Download portable bundle (.zip)`}</button>
               ${run.fused_exists ? `<button class="btn btn-ghost" data-run-remove-fused ${jobBusy ? 'disabled' : ''}>${icon('trash', 13)} Remove fused copy</button>` : ''}
-              <a class="btn btn-ghost" href="#/export/${esc(run.id)}">${icon('export', 13)} Export &amp; serve</a>
+              <a class="btn btn-ghost" href="#/export/${esc(run.id)}">${icon('server', 13)} Serve this run</a>
             </div>
             <p class="help">The zip contains the fused MLX model (if built), active adapter, train/valid data, training artifacts, proof manifest, a PEFT-converted GPU adapter with scripts, and Mac serve scripts. Every file is listed with SHA-256 in <code>MANIFEST.json</code>.</p>
           </div>
@@ -840,8 +979,8 @@ function mountRun(el, ctx, runId) {
         ? `<button class="btn btn-danger" data-run-stop>${icon('stop', 13)} Stop training</button>`
         : `<button class="btn btn-danger" disabled>${spinner('Stopping…')}</button>`;
     } else if (run.status === 'done' || run.status === 'stopped') {
-      if (canEval) actions += `<a class="btn btn-primary" href="#/evaluate/${esc(run.id)}">${icon('evaluate', 14)} Evaluate base vs adapter</a>`;
-      if (run.fused_exists) actions += `<a class="btn btn-secondary" href="#/export/${esc(run.id)}">${icon('export', 14)} Open API console</a>`;
+      if (canEval) actions += `<a class="btn btn-primary" href="#/test/${esc(run.id)}">${icon('flask', 14)} Test vs base</a>`;
+      if (run.fused_exists) actions += `<a class="btn btn-secondary" href="#/export/${esc(run.id)}">${icon('server', 14)} Serve this run</a>`;
       else if (canEval) actions += `<button class="btn btn-secondary" data-run-fuse ${fuseJobLive ? 'disabled' : ''}>${fuseJobLive ? spinner('Fusing…') : `${icon('export', 14)} Fuse adapter`}</button>`;
     }
     const statusMap = { running: 'status-running', done: 'status-done', failed: 'status-failed', stopped: 'status-stopped', queued: 'status-queued' };
@@ -856,7 +995,7 @@ function mountRun(el, ctx, runId) {
             ${run.resumed_from ? `<span class="tag">Refined from ${esc(run.resumed_from)}</span>` : ''}
           </div>
           <div class="run-tags">
-            <span class="tag tag-lime">LoRA</span>
+            <span class="tag tag-lime">${esc((run.method || run.config?.method || 'sft').toUpperCase())}</span>
             <span class="tag">${esc(run.model_slug)}</span>
             <span class="tag">${esc(run.dataset_name || run.dataset_id)}</span>
             <span class="mono-tag">${run.iters} iters · ${run.num_layers} layers · lr ${run.lr} · batch ${run.batch_size} · seq ${run.max_seq_length}</span>
@@ -875,18 +1014,22 @@ function mountRun(el, ctx, runId) {
     const running = run.status === 'running' || run.status === 'queued';
     const iter = lastT ? lastT[0] : 0;
     const pct = Math.min(100, (iter / Math.max(1, run.iters)) * 100);
-    const statusMap = { running: 'status-running', done: 'status-done', failed: 'status-failed', stopped: 'status-stopped', queued: 'status-queued' };
     const elapsed = run.duration_s ?? (run.started_at ? (Date.now() / 1000 - run.started_at) : null);
+    const job = ctx.getState()?.job;
+    let etaHtml = '';
+    if (running && job?.kind === 'train' && job?.ref === runId && job?.progress?.eta_s !== undefined) {
+      etaHtml = ` · ${icon('clock', 12)} time left ${fmtDuration(job.progress.eta_s)}`;
+    }
     $('#run-stats').innerHTML = `
       <div class="run-progress-row">
         <div class="progress grow"><span style="width:${pct.toFixed(1)}%"></span></div>
-        <span class="mono-tag">${iter} / ${run.iters} iters · save every ${run.save_every || run.config?.save_every || '—'} · ${esc(String(run.status || '').replace(/^./, ch => ch.toUpperCase()))}</span>
+        <span class="mono-tag">${iter} / ${run.iters} iters · save every ${run.save_every || run.config?.save_every || '—'} · ${esc(String(run.status || '').replace(/^./, ch => ch.toUpperCase()))}${etaHtml}</span>
       </div>
       <div class="stat-grid">
-        <div class="stat-tile"><span class="mono-label">Train loss</span><b class="lime">${fmtLoss(lastT?.[1])}</b><small>${initT ? `first ${fmtLoss(initT[1])} → Δ ${lastT && initT && initT[1] ? (((lastT[1] - initT[1]) / initT[1]) * 100).toFixed(1) : '—'}%` : 'waiting for first log tick'}</small></div>
+        <div class="stat-tile"><span class="mono-label">Train loss</span><b class="ok-text">${fmtLoss(lastT?.[1])}</b><small>${initT ? `first ${fmtLoss(initT[1])} → Δ ${lastT && initT && initT[1] ? (((lastT[1] - initT[1]) / initT[1]) * 100).toFixed(1) : '—'}%` : 'waiting for first log tick'}</small></div>
         <div class="stat-tile"><span class="mono-label">Valid loss</span><b class="amber">${fmtLoss(lastV?.[1])}</b><small>${initV ? `first ${fmtLoss(initV[1])} · ${valid.length} eval${valid.length === 1 ? '' : 's'}` : 'waiting for first eval'}</small></div>
         <div class="stat-tile"><span class="mono-label">Speed</span><b>${lastT ? fmtNum(lastT[2], 0) : '—'}<small class="unit"> tok/s</small></b><small>${lastT ? `${fmtNum(lastT[3], 2)} GB peak` : 'MLX · Apple silicon'}</small></div>
-        <div class="stat-tile"><span class="mono-label">Iteration</span><b>${iter}<small class="unit"> / ${run.iters}</small></b><small>${run.trainable_pct ? `${Number(run.trainable_pct).toFixed(2)}% trainable` : `${run.config?.num_layers || run.num_layers} LoRA layers`}${run.config?.rank ? ` · rank ${run.config.rank}` : ''}</small></div>
+        <div class="stat-tile"><span class="mono-label">Iteration</span><b>${iter}<small class="unit"> / ${run.iters}</small></b><small>${run.config?.epochs ? `${run.config.epochs} epochs · ` : ''}${run.config?.rank ? `rank ${run.config.rank}` : 'LoRA'}</small></div>
       </div>
       <div class="run-meta-strip">
         <span><i class="mono-label">Peak memory</i>${lastT ? `${fmtNum(lastT[3], 2)} GB` : '—'}</span>
@@ -930,7 +1073,7 @@ function mountRun(el, ctx, runId) {
       chart.setData(train, valid);
       const t0 = train[0], t1 = train[train.length - 1], v0 = valid[0], v1 = valid[valid.length - 1];
       $('#loss-summary').innerHTML = `
-        <div><span class="mono-label">Train loss</span><b>${fmtLoss(t0?.[1])} <span class="arrow-sep">→</span> <em class="lime">${fmtLoss(t1?.[1])}</em></b></div>
+        <div><span class="mono-label">Train loss</span><b>${fmtLoss(t0?.[1])} <span class="arrow-sep">→</span> <em class="ok-text">${fmtLoss(t1?.[1])}</em></b></div>
         <div><span class="mono-label">Valid loss</span><b>${fmtLoss(v0?.[1])} <span class="arrow-sep">→</span> <em class="amber">${fmtLoss(v1?.[1])}</em></b></div>
         <div><span class="mono-label">Logged points</span><b>${train.length} train · ${valid.length} valid</b></div>
         <div><span class="mono-label">Checkpoints on disk</span><b>${(run.checkpoints || []).length ? run.checkpoints.map(c => c.replace('step_', '').replace('.safetensors', '')).join(' · ') : 'none yet'}</b></div>`;
@@ -958,7 +1101,6 @@ function mountRun(el, ctx, runId) {
   function renderBrain(force = false, pulseOnSelect = false) {
     if (!run) return;
     const snaps = brain?.snapshots || [];
-    const lastSnap = snaps[snaps.length - 1];
     const bSig = JSON.stringify([
       (snaps || []).map(s => [s.step, s.max_norm, s.probs ? 1 : 0]),
       brain?.base_probs ? brain.base_probs.map(p => p.prob) : null,
@@ -1004,7 +1146,6 @@ function mountRun(el, ctx, runId) {
     $('#tab-brain-count').textContent = String(snaps.length);
     const liveDot = $('#tab-brain-live'); if (liveDot) liveDot.hidden = !running;
 
-    // Real-event pulses: new checkpoint or user stepping through saved checkpoints.
     if (!firstBrain) {
       if (snaps.length > lastSnapCount) renderer.pulse();
       else if (pulseOnSelect) renderer.pulse();
@@ -1027,7 +1168,6 @@ function mountRun(el, ctx, runId) {
       <span class="honesty-ts mono-tag">${esc(ckptText)}</span>`;
   }
 
-  // App-level state updates: refresh immediately when our run's job changes.
   function onState(s) {
     if (!run) return;
     const job = s.job;

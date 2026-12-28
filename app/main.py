@@ -1,9 +1,10 @@
-"""Crucible backend: FastAPI app for models, datasets, runs, training, brain, evaluate, fuse, serve, chat."""
+"""Crucible backend: FastAPI app for models, datasets, runs, training, brain, evaluate, test, serve, chat."""
 import asyncio
 import hashlib
 import json
 import math
 import re
+import shlex
 import shutil
 import subprocess
 import time
@@ -18,10 +19,12 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import brain, bundle, config, data_prep, jobs
+from . import brain, bundle, config, data_prep, jobs, methods
 from .db import Store, mask_api_key
 from .jobs import JobConflict, JobManager, read_json, strip_ansi
 
+# One-time safe move of repo-local data/ into ~/.crucible before the store opens it.
+config.migrate_legacy_data()
 store = Store()
 manager = JobManager(store)
 app = FastAPI(title="Crucible", docs_url=None, redoc_url=None, openapi_url=None)
@@ -130,20 +133,41 @@ def _preflight(payload: Dict[str, Any]):
     ds = store.get_dataset(dataset_id) if dataset_id else None
     if not ds:
         _bad("Pick a dataset first")
+    method_id = str(payload.get("method") or "sft").strip().lower()
+    method = methods.get_method(method_id)
+    if not method:
+        _bad(f"Unknown training method '{method_id}'")
+    if method.get("locked") or not method.get("available"):
+        _bad(f"{method['label']} is locked: {method.get('locked_reason') or method.get('reason') or 'not available'}")
+
+    epochs = payload.get("epochs")
+    if epochs in ("", None):
+        epochs = None
+    else:
+        try:
+            epochs = float(epochs)
+        except (TypeError, ValueError):
+            _bad("epochs must be a number")
+        if not (0.5 <= epochs <= 50):
+            _bad("epochs must be between 0.5 and 50")
     try:
-        iters = int(payload.get("iters", 120))
+        raw_iters = int(payload.get("iters", 120)) if epochs is None else payload.get("iters", None)
         lr = float(payload.get("learning_rate", 1e-4))
         max_seq = int(payload.get("max_seq_length", 512))
         batch = int(payload.get("batch_size", 1))
         layers_total = jobs.model_layers(model_path) or 24
         num_layers = int(payload.get("num_layers", min(8, layers_total)))
         rank = int(payload.get("rank", 8))
+        dropout = float(payload.get("dropout", 0.0) or 0.0)
+        lr_schedule = str(payload.get("lr_schedule") or "constant").lower()
+        warmup = int(payload.get("warmup", 0) or 0)
+        beta = float(payload.get("beta", 0.1) or 0.1)
         grad_accum = int(payload.get("grad_accumulation_steps", 1))
         seed = int(payload.get("seed", 0))
+        raw_save_every = payload.get("save_every")
+        save_every_in = None if raw_save_every in (None, "", 0, "0") else int(raw_save_every)
     except (TypeError, ValueError):
-        _bad("iters, learning_rate, num_layers, batch_size, max_seq_length, rank and grad_accumulation_steps must be numbers")
-    if not (5 <= iters <= 2000):
-        _bad("iters must be between 5 and 2000")
+        _bad("iters, learning_rate, num_layers, batch_size, max_seq_length, rank, dropout, warmup, beta and grad_accumulation_steps must be numbers")
     if not (1e-6 <= lr <= 1e-2):
         _bad("learning rate must be between 1e-6 and 1e-2")
     if not (1 <= num_layers <= layers_total):
@@ -154,10 +178,20 @@ def _preflight(payload: Dict[str, Any]):
         _bad("max seq length must be between 128 and 2048")
     if not (4 <= rank <= 64):
         _bad("LoRA rank must be between 4 and 64")
+    if not (0.0 <= dropout <= 0.5):
+        _bad("LoRA dropout must be between 0 and 0.5")
+    if lr_schedule not in ("constant", "cosine", "linear"):
+        _bad("lr_schedule must be constant, cosine or linear")
+    if not (0 <= warmup <= 500):
+        _bad("warmup must be between 0 and 500")
+    if not (0.01 <= beta <= 1.0):
+        _bad("beta must be between 0.01 and 1.0")
     if not (1 <= grad_accum <= 8):
         _bad("gradient accumulation must be between 1 and 8")
     if not (0 <= seed <= 100000):
         _bad("seed must be between 0 and 100000")
+    if save_every_in is not None and not (1 <= save_every_in <= 500):
+        _bad("save steps must be between 1 and 500")
 
     examples = store.load_dataset_examples(dataset_id)
     try:
@@ -167,50 +201,102 @@ def _preflight(payload: Dict[str, Any]):
     plan = data_prep.plan_dataset(examples, tokenizer, max_seq)
     stats = plan["stats"]
     train_rows = stats["train_rows"]
-    epochs = iters / max(train_rows / batch, 1e-9) if train_rows else 0.0
     warnings: List[str] = []
+    if epochs is not None:
+        steps_per_epoch = max(1, math.ceil(train_rows / max(1, batch))) if train_rows else 1
+        iters = int(round(epochs * steps_per_epoch))
+        if iters > 2000:
+            warnings.append(f"{epochs:g} epochs would need {iters} iterations (max 2000); capped at 2000.")
+            iters = 2000
+        iters = max(5, iters)
+        actual_epochs = iters / steps_per_epoch if train_rows else 0.0
+    else:
+        try:
+            iters = int(raw_iters)
+        except (TypeError, ValueError):
+            _bad("iters must be a number")
+        actual_epochs = iters / max(train_rows / batch, 1e-9) if train_rows else 0.0
+    if not (5 <= iters <= 2000):
+        _bad("iters must be between 5 and 2000")
+
     if stats["used"] < 10:
         warnings.append(f"Very small dataset: only {stats['used']} usable rows — expect weak, narrow results.")
     elif stats["used"] < 100:
         warnings.append(f"Small dataset ({stats['used']} usable rows): answers will stay narrow. 100+ varied rows usually help quality more than extra iterations.")
     if stats["oversized"] > 0:
         warnings.append(f"{stats['oversized']} row(s) exceed {max_seq} tokens and will be dropped.")
-    if train_rows and epochs < 1:
-        warnings.append(f"Less than one epoch ({epochs:.2f}): each training row is seen less than once.")
-    if train_rows and epochs > 12:
-        warnings.append(f"High repetition (~{epochs:.0f} epochs): watch validation loss for overfitting. You can refine from the best checkpoint.")
+    if train_rows and actual_epochs < 1:
+        warnings.append(f"Less than one epoch ({actual_epochs:.2f}): each training row is seen less than once.")
+    if train_rows and actual_epochs > 12:
+        warnings.append(f"High repetition (~{actual_epochs:.0f} epochs): watch validation loss for overfitting. You can refine from the best checkpoint.")
     if iters > 600:
         warnings.append("Long run: this can take several minutes on this Mac; checkpoints are spaced out and brain snapshots are sampled.")
     if rank > 32:
         warnings.append("Very high LoRA rank: larger adapter and slower steps; 8–32 is usually enough for small datasets.")
+    if stats["multi_turn"] > 0:
+        warnings.append("Multi-turn rows: the installed mlx-lm trainer masks all turns except the final assistant reply. Earlier turns give context but are not trained.")
+    if method.get("needs_preference"):
+        train_pref = len(data_prep.preference_rows(plan["train"]))
+        valid_pref = len(data_prep.preference_rows(plan["valid"]))
+        if stats["preference_rows"] < 2 or train_pref < 1 or valid_pref < 1:
+            warnings.append("ORPO/DPO need at least 2 usable rows with prompt, chosen and rejected answers (a valid split with both train and validation preference rows).")
+    elif stats["preference_rows"]:
+        warnings.append(f"{stats['preference_rows']} row(s) include a rejected answer; {method['label']} trains on the chosen answer only. Pick ORPO or DPO to use rejected answers.")
+    if lr_schedule == "constant" and warmup > 0:
+        warnings.append("Warmup only applies with the cosine or linear learning-rate schedule; ignored for constant.")
 
     trainable = _estimate_trainable(model_path, num_layers, rank)
     ram = _estimate_ram(model_path, trainable["layers"], batch, max_seq)
+    if method.get("memory_factor", 1.0) != 1.0:
+        ram["estimated_gb"] = round(ram["estimated_gb"] * method["memory_factor"], 2)
+        ram["method_factor"] = method["memory_factor"]
     blocker = None
     if stats["used"] < 2 or stats["valid_rows"] < 1:
         blocker = "Dataset needs at least 2 usable rows (after filtering) to train and validate."
-    elif ram["estimated_gb"] > ram["available_gb"] * 0.85:
+    elif method.get("needs_preference"):
+        train_pref = len(data_prep.preference_rows(plan["train"]))
+        valid_pref = len(data_prep.preference_rows(plan["valid"]))
+        if stats["preference_rows"] < 2 or train_pref < 1 or valid_pref < 1:
+            blocker = ("ORPO/DPO need prompt, chosen and rejected answer rows (at least 2 usable rows, with a valid split). "
+                       "Upload a preference JSONL/CSV or export edited feedback as a preference file first.")
+    if blocker is None and ram["estimated_gb"] > ram["available_gb"] * 0.85:
         blocker = (f"Estimated RAM {ram['estimated_gb']} GB is too close to available "
                    f"{ram['available_gb']} GB. Lower batch size or seq length, or free memory.")
-    elif manager.is_busy():
+    if blocker is None and manager.is_busy():
         blocker = manager.busy_reason()
 
-    save_every = _save_every_for(iters)
+    save_every = save_every_in if save_every_in is not None else _save_every_for(iters)
     steps_per_report = max(1, min(5, iters // 10 or 1))
     steps_per_eval = save_every
     cfg = {
+        "method": method_id,
         "iters": iters, "learning_rate": lr, "num_layers": num_layers,
         "batch_size": batch, "max_seq_length": max_seq,
-        "rank": rank, "grad_accumulation_steps": grad_accum, "seed": seed,
+        "rank": rank, "dropout": dropout, "lr_schedule": lr_schedule, "warmup": warmup,
+        "beta": beta, "grad_accumulation_steps": grad_accum, "seed": seed,
         "save_every": save_every, "steps_per_report": steps_per_report,
-        "steps_per_eval": steps_per_eval,
+        "steps_per_eval": steps_per_eval, "epochs": round(actual_epochs, 2),
     }
+    time_est = _estimate_seconds(model_slug, iters, batch * grad_accum, rank, grad_accum)
+    if method.get("memory_factor", 1.0) != 1.0:
+        time_est["seconds_min"] = int(round(time_est["seconds_min"] * method["memory_factor"]))
+        time_est["seconds_max"] = int(round(time_est["seconds_max"] * method["memory_factor"]))
+    seq, preview_run_id = store.next_run_id()
+    preview_run = {
+        "id": preview_run_id, "model_path": str(model_path),
+        "run_dir": str(config.RUNS / preview_run_id),
+        "adapter_path": str(config.ADAPTERS / preview_run_id),
+        "iters": iters, "config": cfg,
+    }
+    command_preview = shlex.join(jobs.build_train_cmd(preview_run))
     return {
         "can_start": blocker is None, "blocker": blocker,
         "stats": stats, "samples": plan["samples"],
-        "epochs": round(epochs, 2), "trainable": trainable, "ram": ram,
-        "warnings": warnings, "config": cfg,
-        "time_est": _estimate_seconds(model_slug, iters, batch * grad_accum, rank, grad_accum),
+        "epochs": round(actual_epochs, 2), "epochs_requested": epochs,
+        "iterations": iters, "trainable": trainable, "ram": ram,
+        "warnings": warnings, "config": cfg, "method": method,
+        "command_preview": command_preview,
+        "time_est": time_est,
         "model": {"slug": model_slug, "label": _model_label(model_slug)},
         "dataset": {"id": dataset_id, "name": ds["name"]},
         "_plan": plan,
@@ -258,8 +344,44 @@ def _public_api_key(row):
         "key_masked": mask_api_key(row["key"]),
         "label": row.get("label") or "",
         "system_prompt": row.get("system_prompt") or "",
+        "daily_limit": int(row.get("daily_limit") or 0),
+        "usage_today": store.usage_today(row["id"]),
         "created_at": row.get("created_at"),
     }
+
+
+_DISK_CACHE = {"ts": 0.0, "data": None}
+
+
+def _cached_disk():
+    now = time.time()
+    if not _DISK_CACHE["data"] or now - _DISK_CACHE["ts"] > 20:
+        _DISK_CACHE["data"] = config.disk_usage()
+        _DISK_CACHE["ts"] = now
+    return _DISK_CACHE["data"]
+
+
+def _test_item_key(prompt, system):
+    raw = f"{system}\x00{prompt}".encode("utf-8")
+    return hashlib.sha1(raw).hexdigest()[:16]
+
+
+def _test_scores(run_id, test_set_id, total_items, marks=None):
+    marks = marks if marks is not None else store.list_test_marks(run_id, test_set_id)
+    out = {}
+    for col in ("base", "prompted", "trained"):
+        passed = sum(1 for m in marks if m["column_name"] == col and m["passed"])
+        marked = sum(1 for m in marks if m["column_name"] == col)
+        out[col] = {
+            "passed": passed, "marked": marked, "total": total_items,
+            "pct": round(passed * 100.0 / total_items, 1) if total_items else 0.0,
+        }
+    return out, {f"{m['item_key']}:{m['column_name']}": bool(m["passed"]) for m in marks}
+
+
+def _catalog_public():
+    total_ram = psutil.virtual_memory().total / 1e9
+    return [{**c, **jobs.model_fit(c.get("size_gb"), total_ram)} for c in config.CATALOG]
 
 
 async def _json_object(request: Request):
@@ -335,7 +457,8 @@ def state():
         active_model = next((m["slug"] for m in downloaded if m.get("default")), None) or (
             downloaded[0]["slug"] if downloaded else None)
     return {
-        "system": jobs.system_info(),
+        "system": {**jobs.system_info(), "data_dir": str(config.DATA)},
+        "disk": _cached_disk(),
         "job": manager.snapshot(),
         "serve": manager.serve_public(),
         "models": models,
@@ -345,7 +468,13 @@ def state():
         "runs": runs,
         "default_model": active_model,
         "active_model": active_model,
-        "catalog": [{"slug": c["slug"], "label": c["label"], "params": c["params"]} for c in config.CATALOG],
+        "catalog": _catalog_public(),
+        "methods": methods.available_methods(),
+        "help": config.SETTING_HELP,
+        "test_sets": [{"id": t["id"], "name": t["name"], "count": len(t["items"]),
+                       "created_at": t["created_at"]} for t in store.list_test_sets()],
+        "feedback_count": len(store.list_feedback(limit=1000)),
+        "limits": data_prep.summarize_training_limits(),
     }
 
 
@@ -373,6 +502,45 @@ async def models_download(request: Request):
         _conflict(str(e))
     except ValueError as e:
         _bad(str(e))
+
+
+@app.delete("/api/models/{slug}")
+def model_delete(slug: str):
+    """Delete a downloaded base model from disk (frees real disk space)."""
+    if not jobs.is_model_downloaded(slug):
+        raise HTTPException(404, f"Model '{slug}' is not downloaded")
+    job = manager.snapshot() or {}
+    jmeta = job.get("meta") or {}
+    if job.get("status") == "running":
+        if job.get("kind") == "download" and jmeta.get("slug") == slug:
+            _conflict("Wait for this model download to finish before deleting it.")
+        if job.get("kind") in ("train", "fuse"):
+            run = store.get_run(jmeta.get("run_id") or str(job.get("ref") or ""))
+            if run and run.get("model_slug") == slug:
+                _conflict("A run using this model is busy. Stop it first.")
+    serve = manager.serve_public()
+    if serve and serve.get("source_kind") == "model" and serve.get("ref") == slug:
+        _conflict("The API server is serving this model. Stop the API server first.")
+    path = jobs.model_path_for_slug(slug)
+    freed = jobs.dir_size_bytes(path) if path.exists() else 0
+    if path.exists():
+        shutil.rmtree(path)
+    reg = jobs.load_registry()
+    if slug in reg:
+        reg.pop(slug, None)
+        jobs.save_registry(reg)
+    if store.get_meta("active_model") == slug:
+        store.set_meta("active_model", None)
+    _DISK_CACHE["ts"] = 0.0
+    return {"ok": True, "freed_bytes": freed}
+
+
+@app.get("/api/disk")
+def disk():
+    data = config.disk_usage()
+    _DISK_CACHE["data"] = data
+    _DISK_CACHE["ts"] = time.time()
+    return data
 
 
 # ---------- datasets ----------
@@ -419,6 +587,21 @@ async def dataset_upload(request: Request):
     return ds
 
 
+@app.get("/api/datasets/{dataset_id}/examples")
+def dataset_examples(dataset_id: str, limit: int = 10):
+    """Raw JSONL of the first N conversations (used to prefill Data Maker examples)."""
+    ds = store.get_dataset(dataset_id)
+    if not ds:
+        raise HTTPException(404, "dataset not found")
+    try:
+        examples = store.load_dataset_examples(dataset_id)
+    except Exception:
+        examples = []
+    rows = examples[:max(1, min(int(limit or 10), 50))]
+    content = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in rows)
+    return {"id": dataset_id, "name": ds["name"], "count": len(rows), "content": content}
+
+
 @app.delete("/api/datasets/{dataset_id}")
 def dataset_delete(dataset_id: str):
     try:
@@ -444,8 +627,9 @@ async def key_create(request: Request):
     prompt = body.get("system_prompt", "")
     if not isinstance(label, str) or not isinstance(prompt, str):
         _bad("label and system_prompt must be strings")
+    daily_limit = body.get("daily_limit", 0)
     try:
-        row = store.create_api_key(label=label, system_prompt=prompt)
+        row = store.create_api_key(label=label, system_prompt=prompt, daily_limit=daily_limit)
     except ValueError as e:
         _bad(str(e))
     return {**_public_api_key(row), "key": row["key"]}
@@ -456,13 +640,14 @@ async def key_update(key_id: int, request: Request):
     body = await _json_object(request)
     label = body.get("label") if "label" in body else None
     prompt = body.get("system_prompt") if "system_prompt" in body else None
+    daily_limit = body.get("daily_limit") if "daily_limit" in body else None
     if (label is not None and not isinstance(label, str)) or (
             prompt is not None and not isinstance(prompt, str)):
         _bad("label and system_prompt must be strings")
     if not store.get_api_key_by_id(key_id):
         raise HTTPException(404, "API key not found")
     try:
-        row = store.update_api_key(key_id, label=label, system_prompt=prompt)
+        row = store.update_api_key(key_id, label=label, system_prompt=prompt, daily_limit=daily_limit)
     except ValueError as e:
         _bad(str(e))
     return _public_api_key(row)
@@ -501,16 +686,16 @@ def _create_and_start_run(body, plan, extra_cfg=None):
     adapter_path = config.ADAPTERS / run_id
     adapter_path.mkdir(parents=True, exist_ok=True)
     p = plan["_plan"]
-    train_rows, valid_rows = p["train"], p["valid"]
-    with open(run_dir / "train.jsonl", "w") as f:
-        for e in train_rows:
-            f.write(json.dumps(e, ensure_ascii=False) + "\n")
-    with open(run_dir / "valid.jsonl", "w") as f:
-        for e in valid_rows:
-            f.write(json.dumps(e, ensure_ascii=False) + "\n")
-    probe_messages = valid_rows[0]["messages"]
+    probe_messages = p["valid"][0]["messages"]
     probe = next((m["content"] for m in probe_messages if m["role"] == "user"), "")
     probe_system = next((m["content"] for m in probe_messages if m["role"] == "system"), "")
+    if cfg.get("method") in ("orpo", "dpo"):
+        train_rows = data_prep.preference_rows(p["train"])
+        valid_rows = data_prep.preference_rows(p["valid"])
+    else:
+        train_rows, valid_rows = p["train"], p["valid"]
+    data_prep.write_jsonl(run_dir / "train.jsonl", train_rows)
+    data_prep.write_jsonl(run_dir / "valid.jsonl", valid_rows)
     ds_file = store.dataset_path(dataset_id)
     ds_hash = hashlib.sha256(ds_file.read_bytes()).hexdigest()[:16] if ds_file.exists() else ""
     full_cfg = {**cfg, "dataset_hash": ds_hash,
@@ -571,6 +756,7 @@ def _run_detail(run):
         "fused_stale": fused_stale,
         "resumed_from": cfg.get("resumed_from"),
         "resumed_from_step": cfg.get("resumed_from_step"),
+        "method": cfg.get("method", "sft"),
         "brain_meta": {
             "probe_prompt": brain_data.get("probe_prompt"),
             "probe_system": brain_data.get("probe_system") or cfg.get("probe_system") or "",
@@ -628,7 +814,7 @@ def _valid_items(run, limit=None):
                 continue
             messages = e.get("messages", [])
             prompt = next((m["content"] for m in messages if m["role"] == "user"), "")
-            ref = next((m["content"] for m in messages if m["role"] == "assistant"), "")
+            ref = next((m["content"] for m in reversed(messages) if m["role"] == "assistant"), "")
             system = next((m["content"] for m in messages if m["role"] == "system"), "")
             if prompt:
                 rows.append({"prompt": prompt, "reference": ref, "system": system})
@@ -825,12 +1011,17 @@ async def run_resume(run_id: str, request: Request):
         _bad("Refine iterations must be between 5 and 2000")
     train_body = {
         "model": run["model_slug"], "dataset_id": run["dataset_id"],
+        "method": cfg.get("method", "sft"),
         "iters": extra_iters,
         "learning_rate": float(body.get("learning_rate") or cfg.get("learning_rate", 1e-4)),
         "num_layers": int(cfg.get("num_layers", 8)),
         "batch_size": int(body.get("batch_size") or cfg.get("batch_size", 1)),
         "max_seq_length": int(cfg.get("max_seq_length", 512)),
         "rank": int(cfg.get("rank", 8)),
+        "dropout": float(cfg.get("dropout", 0.0)),
+        "lr_schedule": cfg.get("lr_schedule", "constant"),
+        "warmup": int(cfg.get("warmup", 0)),
+        "beta": float(cfg.get("beta", 0.1)),
         "grad_accumulation_steps": int(body.get("grad_accumulation_steps") or cfg.get("grad_accumulation_steps", 1)),
         "seed": int(cfg.get("seed", 0)),
     }
@@ -937,6 +1128,541 @@ async def vote_add(request: Request):
 @app.get("/api/votes/{run_id}")
 def votes_get(run_id: str):
     return {"summary": store.vote_summary(run_id), "votes": store.list_votes(run_id)}
+
+
+# ---------- test sets & 3-way comparison ----------
+
+def _parse_test_items(body):
+    items = []
+
+    def add_item(prompt, system="", expected=""):
+        prompt = str(prompt or "").strip()
+        if not prompt:
+            return
+        items.append({"prompt": prompt[:4000], "system": str(system or "").strip()[:2000],
+                      "expected": str(expected or "").strip()[:4000]})
+
+    raw_items = body.get("items")
+    if isinstance(raw_items, list):
+        for raw in raw_items:
+            if isinstance(raw, dict):
+                add_item(raw.get("prompt") or raw.get("question"), raw.get("system"),
+                         raw.get("expected") or raw.get("answer"))
+            else:
+                add_item(raw)
+    content = body.get("content")
+    if isinstance(content, str) and content.strip():
+        text = content.strip()
+        parsed_json = False
+        if text.startswith("["):
+            try:
+                arr = json.loads(text)
+                if isinstance(arr, list):
+                    parsed_json = True
+                    for raw in arr:
+                        if isinstance(raw, dict):
+                            add_item(raw.get("prompt") or raw.get("question"), raw.get("system"),
+                                     raw.get("expected") or raw.get("answer"))
+                        else:
+                            add_item(raw)
+            except json.JSONDecodeError:
+                pass
+        if not parsed_json:
+            lines = [ln for ln in text.splitlines() if ln.strip()]
+            first = lines[0].strip() if lines else ""
+            header_cols = [c.strip().lower() for c in first.split(",")] if "," in first else []
+            if header_cols and any(c in ("question", "prompt") for c in header_cols):
+                import csv
+                import io
+                reader = csv.DictReader(io.StringIO(text))
+                for row in reader:
+                    low = {str(k).strip().lower(): v for k, v in row.items() if k}
+                    add_item(low.get("prompt") or low.get("question"), low.get("system"),
+                             low.get("expected") or low.get("answer"))
+            else:
+                parsed_line = False
+                for ln in lines:
+                    s = ln.strip()
+                    if s.startswith("{"):
+                        try:
+                            obj = json.loads(s)
+                            if isinstance(obj, dict):
+                                parsed_line = True
+                                add_item(obj.get("prompt") or obj.get("question"), obj.get("system"),
+                                         obj.get("expected") or obj.get("answer"))
+                                continue
+                        except json.JSONDecodeError:
+                            pass
+                    if not parsed_line or not s.startswith("{"):
+                        if not s.startswith("#"):
+                            add_item(s)
+    seen, out = set(), []
+    for it in items:
+        key = (it["prompt"], it["system"])
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(it)
+    return out[:200]
+
+
+@app.get("/api/test-sets")
+def test_sets_list():
+    return {"test_sets": store.list_test_sets()}
+
+
+@app.get("/api/test-sets/{ts_id}")
+def test_set_get(ts_id: str):
+    ts = store.get_test_set(ts_id)
+    if not ts:
+        raise HTTPException(404, "test set not found")
+    return ts
+
+
+@app.post("/api/test-sets")
+async def test_set_create(request: Request):
+    body = await _json_object(request)
+    items = _parse_test_items(body)
+    if not items:
+        _bad("Add at least one test question (separate from your training data)")
+    if len(items) > 200:
+        _bad("Too many questions (max 200 per test set)")
+    name = str(body.get("name") or "My test questions").strip()[:80] or "My test questions"
+    try:
+        return store.add_test_set(name, items)
+    except ValueError as e:
+        _bad(str(e))
+
+
+@app.delete("/api/test-sets/{ts_id}")
+def test_set_delete(ts_id: str):
+    if not store.delete_test_set(ts_id):
+        raise HTTPException(404, "test set not found")
+    return {"ok": True}
+
+
+@app.post("/api/test/run")
+async def test_run(request: Request):
+    body = await _json_object(request)
+    ts_id = str(body.get("test_set_id") or "")
+    ts = store.get_test_set(ts_id)
+    if not ts:
+        _bad("Pick a test set first")
+    run_id = str(body.get("run_id") or "")
+    run = store.get_run(run_id)
+    if not run:
+        _bad("Pick a trained run to compare")
+    adapter_dir = Path(run["adapter_path"])
+    if not (adapter_dir / "adapters.safetensors").exists():
+        _bad(f"{run_id} has no trained adapter yet")
+    cfg = run.get("config") or {}
+    if body.get("system") is not None:
+        default_system = str(body.get("system") or "").strip()
+    else:
+        default_system = str(cfg.get("probe_system") or "").strip()
+    try:
+        max_tokens = int(body.get("max_tokens") or 160)
+        temperature = float(body.get("temperature") or 0.0)
+    except (TypeError, ValueError):
+        _bad("max_tokens and temperature must be numbers")
+    all_items = ts["items"]
+    selected = all_items[:20]
+    eval_items = [{"prompt": it["prompt"], "system": it.get("system") or ""} for it in selected]
+    cmd = [config.PYTHON, "-m", "app.eval_worker", "--model", run["model_path"],
+           "--adapter-path", str(adapter_dir), "--prompts", json.dumps(eval_items),
+           "--max-tokens", str(max(32, min(max_tokens, 400))), "--temperature", str(round(temperature, 3)),
+           "--triple", "--system", default_system]
+    try:
+        proc = await asyncio.to_thread(
+            subprocess.run, cmd, cwd=str(config.ROOT), capture_output=True, text=True, timeout=1800)
+    except subprocess.TimeoutExpired:
+        _bad("Comparison timed out — try fewer test questions")
+    result = None
+    for line in proc.stdout.splitlines():
+        if line.startswith(EVENT_PREFIX):
+            try:
+                ev = json.loads(line[len(EVENT_PREFIX):])
+            except Exception:
+                continue
+            if ev.get("event") == "done":
+                result = ev
+            elif ev.get("event") == "error":
+                _bad(ev.get("error") or "comparison failed")
+    if not result:
+        tail = strip_ansi((proc.stderr or "").strip().splitlines()[-1] if (proc.stderr or "").strip() else "")
+        _bad("Comparison failed" + (f": {tail}" if tail else ""))
+    base = result.get("base") or []
+    prompted = result.get("prompted") or []
+    trained = result.get("trained") or []
+    results = []
+    for i, item in enumerate(selected):
+        results.append({
+            "item_key": _test_item_key(item["prompt"], item.get("system") or ""),
+            "prompt": item["prompt"], "system": item.get("system") or "",
+            "expected": item.get("expected") or "",
+            "base": base[i] if i < len(base) else "",
+            "prompted": prompted[i] if i < len(prompted) else "",
+            "trained": trained[i] if i < len(trained) else "",
+        })
+    marks = store.list_test_marks(run_id, ts_id)
+    keys = {r["item_key"] for r in results}
+    marks = [m for m in marks if m["item_key"] in keys]
+    scores, mark_map = _test_scores(run_id, ts_id, len(results), marks)
+    return {
+        "run_id": run_id, "test_set_id": ts_id, "system": default_system,
+        "results": results, "total_items": len(all_items),
+        "truncated": len(all_items) > len(selected),
+        "scores": scores, "marks": mark_map,
+    }
+
+
+@app.get("/api/test/marks")
+def test_marks_get(run_id: str = "", test_set_id: str = ""):
+    ts = store.get_test_set(test_set_id)
+    if not ts:
+        raise HTTPException(404, "test set not found")
+    marks = store.list_test_marks(run_id, test_set_id)
+    total = min(len(ts["items"]), 20)
+    scores, mark_map = _test_scores(run_id, test_set_id, total, marks)
+    return {"run_id": run_id, "test_set_id": test_set_id, "marks": mark_map, "scores": scores}
+
+
+@app.post("/api/test/marks")
+async def test_mark_set(request: Request):
+    body = await _json_object(request)
+    run_id = str(body.get("run_id") or "")
+    ts_id = str(body.get("test_set_id") or "")
+    item_key = str(body.get("item_key") or "")
+    column = str(body.get("column") or "")
+    ts = store.get_test_set(ts_id)
+    if not ts:
+        _bad("unknown test set")
+    if not store.get_run(run_id):
+        _bad("unknown run")
+    if not item_key:
+        _bad("item_key is required")
+    valid_keys = {_test_item_key(it["prompt"], it.get("system") or "") for it in ts["items"]}
+    if item_key not in valid_keys:
+        _bad("item_key does not belong to this test set")
+    if column not in ("base", "prompted", "trained"):
+        _bad("column must be base, prompted or trained")
+    try:
+        store.set_test_mark(run_id, ts_id, item_key, column, bool(body.get("passed")))
+    except ValueError as e:
+        _bad(str(e))
+    marks = store.list_test_marks(run_id, ts_id)
+    scores, mark_map = _test_scores(run_id, ts_id, min(len(ts["items"]), 20), marks)
+    return {"run_id": run_id, "test_set_id": ts_id, "marks": mark_map, "scores": scores}
+
+
+# ---------- Data Maker ----------
+
+@app.post("/api/datamaker/prompt")
+async def datamaker_prompt(request: Request):
+    body = await _json_object(request)
+    documents = str(body.get("documents") or "").strip()
+    if not documents:
+        _bad("Paste your source documents first")
+    if len(documents) > 200000:
+        _bad("Documents are too long (max 200,000 characters). Split them into smaller batches.")
+    examples = body.get("examples") or ""
+    if isinstance(examples, list):
+        examples = "\n".join(json.dumps(e, ensure_ascii=False) for e in examples)
+    examples = str(examples or "").strip()
+    try:
+        count = int(body.get("count") or 24)
+    except (TypeError, ValueError):
+        _bad("count must be a number")
+    count = max(4, min(count, 100))
+    prompt = data_prep.data_maker_prompt(documents, examples or "(no example conversations provided)", count)
+    return {"prompt": prompt, "count": count}
+
+
+@app.post("/api/datamaker/parse")
+async def datamaker_parse(request: Request):
+    body = await _json_object(request)
+    text = str(body.get("text") or "")
+    if not text.strip():
+        _bad("Paste the generated conversations first")
+    examples, report = data_prep.parse_generated_conversations(text)
+    return {"examples": examples, "report": report}
+
+
+def _strip_code_fences(text: str) -> str:
+    t = str(text or "").strip()
+    if t.startswith("```"):
+        lines = t.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        t = "\n".join(lines)
+    return t.strip()
+
+
+def _cloud_generate(provider, api_key, model, prompt, base_url=None):
+    """Call a user-chosen cloud chat API with the user's own key. Key is never stored or logged."""
+    provider = (provider or "openai").lower()
+    defaults = {"openai": ("https://api.openai.com/v1/chat/completions", "gpt-4o-mini"),
+                "openrouter": ("https://openrouter.ai/api/v1/chat/completions", "openai/gpt-4o-mini"),
+                "anthropic": ("https://api.anthropic.com/v1/messages", "claude-3-5-haiku-latest")}
+    if provider not in defaults and provider != "custom":
+        raise ValueError("provider must be openai, openrouter, anthropic or custom")
+    model = str(model or "").strip() or defaults.get(provider, ("", ""))[1]
+    if not model:
+        raise ValueError("model is required")
+    if provider == "custom":
+        base = str(base_url or "").strip()
+        if not base:
+            raise ValueError("Base URL is required for a custom provider")
+        parsed = urllib.parse.urlparse(base)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError("Base URL must start with http:// or https://")
+        if parsed.path.rstrip("/").endswith("/chat/completions"):
+            url = base
+        elif parsed.path.rstrip("/").endswith("/v1"):
+            url = base.rstrip("/") + "/chat/completions"
+        else:
+            url = base.rstrip("/") + "/v1/chat/completions"
+    else:
+        url = defaults[provider][0]
+    if provider == "anthropic":
+        payload = {"model": model, "max_tokens": 4096,
+                   "messages": [{"role": "user", "content": prompt}]}
+        headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01",
+                   "content-type": "application/json", "accept": "application/json"}
+    else:
+        payload = {"model": model, "temperature": 0.7, "max_tokens": 4096,
+                   "messages": [{"role": "user", "content": prompt}]}
+        headers = {"Authorization": f"Bearer {api_key}", "content-type": "application/json",
+                   "accept": "application/json"}
+    req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
+                                 headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            raw = resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:
+            detail = e.read().decode("utf-8", "replace")[:400]
+        except Exception:
+            pass
+        detail = detail.replace(api_key, "[redacted]") if api_key else detail
+        raise RuntimeError(f"Cloud API returned HTTP {e.code}" + (f": {detail}" if detail else ""))
+    except Exception as e:
+        msg = f"{type(e).__name__}: {e}"
+        if api_key:
+            msg = msg.replace(api_key, "[redacted]")
+        raise RuntimeError(f"Cloud API request failed: {msg}")
+    try:
+        data = json.loads(raw)
+    except Exception:
+        raise RuntimeError("Cloud API returned a non-JSON response")
+    try:
+        if provider == "anthropic":
+            blocks = data.get("content") or []
+            text = "".join(str(b.get("text") or "") for b in blocks if isinstance(b, dict))
+        else:
+            msg = (data.get("choices") or [])[0].get("message") or {}
+            text = msg.get("content") or ""
+            if isinstance(text, list):
+                text = "".join(str(c.get("text") or "") for c in text if isinstance(c, dict))
+    except Exception:
+        raise RuntimeError("Unexpected response shape from cloud API")
+    return str(text or ""), model
+
+
+@app.post("/api/datamaker/generate")
+async def datamaker_generate(request: Request):
+    """Optional: use the user's own cloud API key to write conversations. Key is never saved or logged."""
+    body = await _json_object(request)
+    documents = str(body.get("documents") or "").strip()
+    if not documents:
+        _bad("Paste your source documents first")
+    if len(documents) > 200000:
+        _bad("Documents are too long (max 200,000 characters). Split them into smaller batches.")
+    api_key = str(body.get("api_key") or "").strip()
+    if not api_key:
+        _bad("Enter your own cloud API key, or copy the prompt and use it in a chat app yourself")
+    provider = str(body.get("provider") or "openai").strip().lower()
+    examples = body.get("examples") or ""
+    if isinstance(examples, list):
+        examples = "\n".join(json.dumps(e, ensure_ascii=False) for e in examples)
+    examples = str(examples or "").strip()
+    try:
+        count = int(body.get("count") or 24)
+    except (TypeError, ValueError):
+        _bad("count must be a number")
+    count = max(4, min(count, 100))
+    prompt = data_prep.data_maker_prompt(documents, examples or "(no example conversations provided)", count)
+    try:
+        text, model = await asyncio.to_thread(
+            _cloud_generate, provider, api_key, body.get("model"), prompt, body.get("base_url"))
+    except ValueError as e:
+        _bad(str(e))
+    except RuntimeError as e:
+        raise HTTPException(502, str(e))
+    cleaned = _strip_code_fences(text)
+    examples_out, report = data_prep.parse_generated_conversations(cleaned)
+    return {"examples": examples_out, "report": report, "raw": cleaned,
+            "provider": provider, "model": model,
+            "warning": None if examples_out else "Could not parse valid conversations from the reply. Review the raw text and edit it."}
+
+
+# ---------- feedback -> new training file ----------
+
+@app.get("/api/feedback")
+def feedback_list(kind: Optional[str] = None):
+    items = store.list_feedback(kind=kind, limit=500)
+    return {"items": items, "count": len(items)}
+
+
+@app.post("/api/feedback")
+async def feedback_add(request: Request):
+    body = await _json_object(request)
+    kind = str(body.get("kind") or "up")
+    try:
+        row = store.add_feedback(
+            run_id=str(body.get("run_id") or ""), model_ref=str(body.get("model_ref") or ""),
+            prompt=str(body.get("prompt") or ""), response=str(body.get("response") or ""),
+            kind=kind, edited=str(body.get("edited") or ""),
+            system_prompt=str(body.get("system_prompt") or ""))
+    except ValueError as e:
+        _bad(str(e))
+    return row
+
+
+@app.delete("/api/feedback/{fb_id}")
+def feedback_delete(fb_id: int):
+    if not store.delete_feedback(fb_id):
+        raise HTTPException(404, "feedback not found")
+    return {"ok": True}
+
+
+@app.post("/api/feedback/export")
+async def feedback_export(request: Request):
+    """Turn thumbs-up and edited answers into a brand-new dataset file."""
+    body = await _json_object(request)
+    as_preference = bool(body.get("as_preference"))
+    ids = body.get("ids")
+    if ids is not None:
+        try:
+            ids = {int(x) for x in ids}
+        except (TypeError, ValueError):
+            _bad("ids must be a list of numbers")
+    kinds = ("edited",) if as_preference else ("up", "edited")
+    examples = store.feedback_examples(kinds=kinds, ids=ids, include_preference=as_preference)
+    if not examples:
+        if as_preference:
+            _bad("Need edited answers that differ from the model's original reply to build a preference file.")
+        _bad("No feedback to export yet. Give a thumbs up or edit an answer first.")
+    name = str(body.get("name") or ("Feedback preference pairs" if as_preference else "Feedback answers")).strip()[:80]
+    name = name or "Feedback answers"
+    content = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in examples)
+    filename = "feedback-preferences.jsonl" if as_preference else "feedback.jsonl"
+    try:
+        ds = store.add_dataset(name, filename, content)
+    except ValueError as e:
+        _bad(str(e))
+    return {"dataset": ds, "count": len(examples), "as_preference": as_preference}
+
+
+# ---------- Hugging Face dataset search / import ----------
+
+@app.get("/api/hf/datasets")
+async def hf_datasets(q: str = "", limit: int = 8):
+    try:
+        items = await asyncio.to_thread(jobs.hf_search_datasets, q, limit)
+    except Exception as e:
+        raise HTTPException(502, f"Hugging Face search failed: {type(e).__name__}: {str(e)[:200]}")
+    return {"items": items, "query": q}
+
+
+@app.post("/api/hf/datasets/inspect")
+async def hf_dataset_inspect(request: Request):
+    body = await _json_object(request)
+    ds_id = str(body.get("id") or "").strip()
+    if not ds_id:
+        _bad("Dataset id is required")
+    split = str(body.get("split") or "train").strip() or "train"
+    try:
+        preview = await asyncio.to_thread(jobs.hf_inspect_dataset, ds_id, split, 5)
+    except Exception as e:
+        _bad(f"Could not preview rows: {type(e).__name__}: {str(e)[:300]}")
+    return preview
+
+
+@app.post("/api/hf/datasets/import")
+async def hf_dataset_import(request: Request):
+    body = await _json_object(request)
+    ds_id = str(body.get("id") or "").strip()
+    if not ds_id:
+        _bad("Dataset id is required")
+    split = str(body.get("split") or "train").strip() or "train"
+    try:
+        max_rows = int(body.get("max_rows") or 500)
+    except (TypeError, ValueError):
+        _bad("max_rows must be a number")
+    max_rows = max(1, min(max_rows, 2000))
+    pcol = str(body.get("prompt_col") or "").strip() or None
+    ccol = str(body.get("completion_col") or "").strip() or None
+    scol = str(body.get("system_col") or "").strip() or None
+    if bool(pcol) != bool(ccol):
+        _bad("Choose both a prompt column and a completion column, or leave both empty")
+    try:
+        rows = await asyncio.to_thread(jobs.hf_dataset_rows, ds_id, split, max_rows)
+    except Exception as e:
+        _bad(f"Could not download dataset rows: {type(e).__name__}: {str(e)[:300]}")
+    if not rows:
+        _bad("This split returned no rows")
+    lines = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if pcol and ccol:
+            if pcol not in row or ccol not in row:
+                _bad(f"Column '{pcol if pcol not in row else ccol}' not found in this dataset")
+            obj = {"prompt": row.get(pcol), "completion": row.get(ccol)}
+            if scol:
+                obj["system"] = row.get(scol)
+        else:
+            obj = row
+        lines.append(json.dumps(obj, ensure_ascii=False, default=str))
+    name = str(body.get("name") or ds_id.split("/")[-1]).strip()[:80] or "hf-dataset"
+    try:
+        ds = store.add_dataset(name, "hf-dataset.jsonl", "\n".join(lines))
+    except ValueError as e:
+        _bad("No usable rows found. Pick the prompt/completion columns that hold your question and answer. " + str(e))
+    return {"dataset": ds, "fetched": len(rows)}
+
+
+# ---------- API request logs / unanswered questions ----------
+
+@app.get("/api/serve/logs")
+def serve_logs(limit: int = 100, key_id: Optional[int] = None):
+    return {"logs": store.list_api_logs(limit=limit, key_id=key_id)}
+
+
+@app.get("/api/serve/unanswered")
+def serve_unanswered(limit: int = 100):
+    return {"items": store.list_unanswered(limit=limit)}
+
+
+@app.post("/api/serve/logs/clear")
+def serve_logs_clear():
+    return {"cleared": store.clear_api_logs()}
+
+
+@app.post("/api/serve/logs/{log_id}")
+async def serve_log_update(log_id: int, request: Request):
+    body = await _json_object(request)
+    unanswered = body.get("unanswered")
+    if not isinstance(unanswered, bool):
+        _bad("unanswered must be true or false")
+    row = store.mark_request(log_id, unanswered=unanswered, manual=True)
+    if not row:
+        raise HTTPException(404, "request log not found")
+    return row
 
 
 # ---------- chat ----------
@@ -1184,17 +1910,24 @@ async def serve_probe(request: Request):
 
 @app.get("/guide")
 def guide():
-    p = config.ROOT / "docs" / "Crucible-User-Guide.pdf"
-    if not p.exists():
-        raise HTTPException(404, "User guide PDF has not been built yet")
-    return FileResponse(p, media_type="application/pdf", content_disposition_type="inline",
-                        filename="Crucible-User-Guide.pdf")
+    pdf = config.ROOT / "docs" / "Crucible-User-Guide.pdf"
+    if pdf.exists():
+        return FileResponse(pdf, media_type="application/pdf", content_disposition_type="inline",
+                            filename="Crucible-User-Guide.pdf")
+    html = config.ROOT / "docs" / "guide.html"
+    if html.exists():
+        return FileResponse(html, media_type="text/html; charset=utf-8",
+                            content_disposition_type="inline")
+    raise HTTPException(404, "User guide is not available")
 
 
 # ---------- static ----------
 
 if config.STATIC.exists():
     app.mount("/static", StaticFiles(directory=str(config.STATIC)), name="static")
+
+if (config.ROOT / "screenshots").exists():
+    app.mount("/screenshots", StaticFiles(directory=str(config.ROOT / "screenshots")), name="screenshots")
 
 
 @app.get("/favicon.ico")

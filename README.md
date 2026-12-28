@@ -1,112 +1,199 @@
 # Crucible
 
-A fully local AI-model lab for Apple Silicon Macs. Pick a small MLX model, chat with it, upload your own dataset, fine-tune it with real observable loss and a live weight-change "brain" view, refine it from the best checkpoint, compare base vs. tuned side by side, verify what is on disk, fuse the adapter into a standalone model, test it through a key-protected local OpenAI-compatible API, and take it with you as a portable bundle.
+Train your own small language model on your Mac. Crucible is a local AI-model lab for Apple Silicon: pick an open MLX model, prepare or generate training data, fine-tune a LoRA adapter with real loss curves, compare base vs. prompted base vs. trained answers, save feedback, and serve an OpenAI-compatible API on localhost.
 
-- **$0, zero cloud**: everything runs on this Mac with [MLX](https://github.com/ml-explore/mlx) and `mlx-lm`. The only network use is downloading model weights from Hugging Face (and only if you pick a model that isn't local yet).
-- **No Docker, no Node bundler**: Python 3.11 (via `uv`) + FastAPI backend; the frontend is plain HTML/CSS/ES modules served by the same process, with the **Quiet Graphite** UI.
-- **No external APIs** for training, evaluation, or serving.
-- **No mock metrics**: every number, file, log line, command, timestamp and checksum shown in the app comes from real MLX-LM work on this machine.
+> LLaMA-Factory targets NVIDIA GPUs. Mac support is limited and community-reported. Crucible is built for Apple Silicon first, using MLX.
 
-📘 **User guide (PDF):** [`docs/Crucible-User-Guide.pdf`](docs/Crucible-User-Guide.pdf) — also served by the app at `http://127.0.0.1:7860/guide` and linked in the sidebar.
+- **Local by default, $0 for MLX work.** Training, testing, evaluation and serving run on this Mac with [MLX](https://github.com/ml-explore/mlx) and `mlx-lm`. The only internet use is downloading models/datasets from Hugging Face and an **optional, clearly labelled** Data Maker cloud call using your own API key (copy-prompt works offline).
+- **No Docker, no Node build step.** Python 3.11 via `uv` + FastAPI backend; the UI is plain HTML/CSS/ES modules served by the same process.
+- **No mock metrics.** Every loss point, validation score, adapter delta, next-token probability, API reply, HTTP status and score comes from real work on this machine. Time and memory in the run plan are labelled as estimates.
+- **Simple data folder.** Everything lives in `~/.crucible` (change with `CRUCIBLE_DATA`). The app shows disk use and migrates old repo-local `data/` safely.
+
+**User guide:** open the app and click **User guide** (or `http://127.0.0.1:7860/guide`). The source is [`docs/guide.html`](docs/guide.html), with a built PDF at [`docs/Crucible-User-Guide.pdf`](docs/Crucible-User-Guide.pdf).
 
 ---
 
-## Run it
+## Install
 
-Requirements: Apple Silicon Mac (tested on M5 / 16 GB / macOS 27.2.1), [`uv`](https://docs.astral.sh/uv/) (`/opt/homebrew/bin/uv` or on `PATH`).
+Requirements: Apple Silicon Mac (arm64), macOS, internet for the first install and downloads.
 
 ```bash
-cd "/Users/naitik/Documents/Default Project/Crucible"
+curl -fsSL https://raw.githubusercontent.com/naitikp735-ui/crucible/main/install.sh | bash
+crucible
+```
+
+The one-line installer:
+
+- checks for Apple Silicon macOS;
+- installs [`uv`](https://docs.astral.sh/uv/) if missing (and its own Python);
+- downloads Crucible to `~/.local/share/crucible` (override with `CRUCIBLE_HOME`);
+- creates a Python 3.11 environment and installs `requirements.txt`;
+- links the `crucible` command in `~/.local/bin`;
+- creates `~/.crucible` for data.
+
+`crucible` starts the app on **http://127.0.0.1:7860** and opens the browser. If Crucible is already running there, it just opens it. Options: `crucible --no-open`, `crucible --port 7870` (or `CRUCIBLE_PORT=7870`), `CRUCIBLE_DATA=/path/to/data crucible`.
+
+Installer or PATH issues: add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile and open a new terminal.
+
+### Run from a git checkout (development)
+
+```bash
 ./run.sh
 ```
 
-`run.sh` creates `.venv` (Python 3.11) with `uv` if it doesn't exist, installs `requirements.txt` on first run, and starts the app on **http://127.0.0.1:7860**. It binds to localhost only. `Ctrl+C` stops it. If `.venv` already exists, startup is immediate. Set `CRUCIBLE_PORT=7870 ./run.sh` to use another port.
-
-The default model (`Qwen2.5 0.5B Instruct 4-bit`, ~0.3 GB) and a 167-row sample dataset ("Hardware shop Q&A") are already present, so you can go from launch to a trained, served model in under a minute without downloading anything.
-
-### First-run walkthrough
-
-| Step | Screen | What to do |
-| --- | --- | --- |
-| 1 | **Lab** (`#/`) | Wizard rail: Model → Chat → Data → Train → Evaluate → Export. Pick the active 0.5B model (or download 1.5B / 3B, or paste any Hugging Face MLX repo id). |
-| 2 | **Models** (`#/models`) | Curated 4-bit catalog. **Use this model** makes a downloaded model the explicit active base for Home, Playground, Train and Export. |
-| 3 | **Playground** (`#/playground`) | Chat with the base model, a trained adapter, or a fused model. Streaming tokens, temperature, stop, 👍/👎 feedback. Defaults to the active base model. |
-| 4 | **Datasets** (`#/datasets`) | Upload JSONL/CSV (chat `messages` format, `prompt`/`completion`, or arbitrary columns via mapping). See validation, dedupe, oversized-row drops, 90/10 split, and preview. The built-in 167-row sample is ready to use. |
-| 5 | **Train** (`#/train`) | Iterations (60 / 120 / 300 / 600 presets or 5–2000 custom), learning rate, LoRA rank (8 / 16 / 32), layers (or all layers), batch size, gradient accumulation, max sequence length. The **preflight plan** shows usable rows, split, epochs, trainable parameters, RAM estimate, a wall-clock estimate (from earlier runs when available) and warnings. Press **Start training**. |
-| 6 | **Run** (`#/train/RUN_xxx`) | Live **Loss** tab (real train + validation loss, tok/s, peak memory, log console) and **Brain** tab (real LoRA weight-delta graph + real next-token probability comparison). After a run finishes or stops: switch the **active checkpoint** (final adapter or any saved step with its validation loss, e.g. the best-validation step), **refine / continue** (+60 / +120 / +300 or custom extra iterations), download the **portable bundle**, **remove the fused copy**, and open the collapsible **Proof & artifacts** panel. |
-| 7 | **Evaluate** (`#/evaluate/RUN_xxx`) | Side-by-side base vs. adapter answers on held-out prompts from the run's `valid.jsonl`. Vote which is better; win rate updates. Uses the active checkpoint. |
-| 8 | **Export & serve** (`#/export/RUN_xxx`) | Fuse the active checkpoint into `data/models/fused/RUN_xxx`, start the local API on `127.0.0.1:8080` (auto-next free port if busy), copy the generated key and curl / JS snippets, send an in-app test message, stop when done. Can also serve any downloaded base model — even with zero training runs. Warns when a fused copy is stale for the selected checkpoint. |
-| 9 | **API tester** (`#/tester`) | Send a real chat completion to a loopback endpoint and inspect the actual HTTP status, latency, reply, raw JSON, request preview (key masked) and recent attempts. Prefills the running server's URL and key. Valid key → 200; wrong or empty key → real 401; offline server → real connection error. Non-loopback hosts are refused before any request is sent. |
-| 10 | **Runs** (`#/runs`) | All runs with status, loss, verdict, duration; open one to replay loss + brain; delete runs (removes its folder, adapter, fused copy and exported bundle). |
-
-A persistent **Run card** on the right (drawer behind the top-bar button on narrower windows) shows the active job, download progress, or the API server status and key on every screen. The sidebar footer opens the PDF user guide.
+`run.sh` creates `.venv` with `uv` if needed, installs `requirements.txt` on first run, and starts the server on `127.0.0.1:7860`. `run.sh` does not download models or data; open Models to download one, and use the bundled sample dataset or upload your own.
 
 ---
 
-## What is real (and how)
+## Screenshots
 
-### 1. Data preparation (`app/data_prep.py`)
-- Accepts JSONL with `messages` (ShareGPT/OpenAI style), `prompt`/`completion`, or CSV with column mapping.
-- Counts and drops empty rows, invalid rows, and duplicates (content-hash dedupe).
-- Drops rows longer than the chosen `max_seq_length` after tokenizing with the model's real tokenizer.
-- Deterministic 90/10 train/held-out split (at least one validation row when ≥2 rows exist). Only training rows are shown in the preflight sample.
-- Training uses `--mask-prompt`, so loss is computed on assistant tokens only.
+Real captures of the app (light/dark follow macOS; sidebar on the left, Run card on the right):
 
-### 2. Training & refinement (`app/train_worker.py` → `mlx_lm.lora.train_model`)
-- Real LoRA fine-tuning through `mlx-lm 0.32.2` (`--fine-tune-type lora`, rank 8/16/32, `--num-layers` top N layers or all layers, `--grad-accumulation-steps`, `--mask-prompt`, `--save-every`, `--seed`).
-- Every number on screen comes from `mlx_lm`'s training callback or output: train loss, validation loss, tokens/sec, peak memory, iteration. Nothing is simulated.
-- Checkpoints save more densely for short runs (every 10 iters up to 60, 20 up to 240, 50 up to 600, 100 up to 1200, 200 above). `adapters.safetensors` lives in `data/adapters/<RUN_ID>/`; a copy of each step's adapter is kept in `data/runs/<RUN_ID>/checkpoints/`, and the final adapter is preserved as `checkpoints/final.safetensors` when you switch away from it.
-- **Checkpoint selection**: pick the final adapter or any saved step as the active adapter for Evaluate and Fuse. Switching copies that checkpoint over `adapters.safetensors` and records `active_checkpoint` in the run config. The fused model stores which checkpoint it was built from; if they diverge the UI shows a stale warning and Proof flags it.
-- **Refine / continue**: start a new linked run (`resumed_from`) from the latest saved weights (or the selected checkpoint) with +60/+120/+300 or custom extra iterations and an optional learning-rate change. Rank and layer count stay fixed; the new run keeps its own config, logs, adapter, brain snapshots and checkpoints.
-- **Stop** terminates the trainer and keeps the most recent complete checkpoint and adapter; the run is marked `stopped` (and can be refined later).
-- **NaN/Inf guard**: if loss becomes non-finite, training is killed, the last good checkpoint is restored as `adapters.safetensors`, and the run is marked `failed` with an explanation.
-- Verdict is computed from real train/val curves (`app/brain.py`): `still improving` (<final vs initial), `converged`, `overfitting — valid loss rising`, or a warning when final loss ≥ initial loss. Preflight warns about small datasets, sub-1-epoch runs, high repetition (>12 epochs), long runs, large ranks and oversized rows.
+| | |
+| --- | --- |
+| ![Start here](screenshots/home-light.png) **Start here** — five real steps from model to API | ![Models](screenshots/models-dark.png) **Models** — fit labels, licence, size, custom HF repos, delete |
+| ![Train](screenshots/train-light.png) **Train** — basics visible, Advanced closed, methods, help dots, live run plan | ![Run](screenshots/run-loss-dark.png) **Run** — real loss + smoothed line, checkpoints, refine, fuse, proof |
+| ![Data](screenshots/datasets-hf-dark.png) **Data** — live Hugging Face search, columns, first rows, one-click import | ![Data Maker](screenshots/datamaker-dark.png) **Data Maker** — documents + examples → review before save |
+| ![Test](screenshots/test-results-dark.png) **Test** — base vs base + system prompt vs trained, pass/fail marks, scores | ![Serve](screenshots/serve-keys-dark.png) **Serve** — multiple keys, per-key prompt and daily limit, logs |
+| ![Playground](screenshots/playground-dark.png) **Playground** — streaming chat, thumbs-up and edit-answer feedback | ![Brain](screenshots/run-brain-dark.png) **Run → Brain** — real LoRA weight-delta norms and next-token probabilities |
 
-### 3. Brain projection (`app/brain.py`, `app/brain_probe.py`, `static/js/brainview.js`)
-This is a **data visualization of real adapter weights**, not a recording of neurons:
-- At every checkpoint the supervisor reads the saved `adapters.safetensors`. For each trained module (`q, k, v, o, gate, up, down`) in each trained layer it computes the Frobenius norm of the actual LoRA delta `‖scale · B·A‖_F` (`A` is `(in, rank)`, `B` is `(rank, out)`, so `(A @ B) * scale` is the true weight update). Node size and brightness encode that normalized norm.
-- The graph layout follows the model architecture: one row per layer, seven modules per row; attention wiring `q→k→v→o`, MLP wiring `o→gate→up→down`, and vertical flow edges `down(layer L) → q(layer L+1)`. Edge brightness/width come from adjacent real norms. Pulses animate only when a new real log tick arrives during live training and freeze when stopped.
-- **Confidence strip**: for a fixed held-out prompt (first validation user message) the app runs a real forward pass with the base model and with each probed adapter checkpoint, and shows the top-5 next-token probabilities for both. Probed steps: first, last, and evenly sampled checkpoints (all checkpoints when there are ≤6).
-- Honesty label is always visible: *"Real signals: adapter weight change, next-token probabilities. Sampling: N of 24 layers, M of 168 modules. Not a literal brain."* plus the last-checkpoint timestamp.
-- Everything is stored in `data/runs/<RUN_ID>/brain.json`, so opening a finished run replays real loss and brain snapshots from disk (snapshot scrubber between checkpoints).
-- Rendering: Canvas 2D, capped at 30 fps, pauses when the tab is hidden or the Brain tab is not active, and honors `prefers-reduced-motion` (no pulses/sweeps, instant transitions).
+---
 
-### 4. Evaluation (`app/eval_worker.py`)
-- Base vs. adapter (or fused) answers generated sequentially on this Mac with temperature and max tokens you choose; default prompts come from the run's held-out validation rows (never seen in training).
-- Votes (base / adapter / tie) are stored in SQLite (`data/app.db`) and summarized as a win rate; a "blind" toggle hides which side is which while you judge.
+## Demo: from documents to a tested, served model
 
-### 5. Fuse, serve, chat (`app/api_proxy.py`, `static/js/views/export.js`, `static/js/views/tester.js`)
-- **Fuse** runs `mlx_lm fuse` on the active checkpoint and writes a standalone model to `data/models/fused/<RUN_ID>`. Fused models appear in Playground and in Export & Serve source choices.
-- **Serve** launches `mlx_lm.server` on an internal localhost port and puts a small FastAPI reverse proxy in front on **127.0.0.1:8080** (or the next free port). The proxy requires `Authorization: Bearer crk_…` (401 otherwise), accepts any requested model string, and reports the model id as `crucible` on `/v1/models` and in non-streaming chat responses. Works with curl, the OpenAI JS/Python SDKs, Postman, Open WebUI, or any OpenAI-compatible client.
-- **Base-model serving**: choose any downloaded base model and start the API with zero training runs. Source choices are fused model, base + adapter, or base model only.
-- **API Tester** (`POST /api/serve/probe`): the server side validates that the target host is `127.0.0.1`, `localhost` or `::1`, refuses anything else with 400 (SSRF guard), then performs a real non-streaming request and returns status, latency, parsed reply, JSON body and a request preview with the bearer key masked. The UI stores recent attempts in `localStorage` only.
-- **Remove fused copy**: deletes `data/models/fused/<RUN_ID>` and the exported bundle zip/metadata for that run; the run, dataset, adapter, checkpoints and logs stay.
-- **Chat** in the Playground streams tokens over Server-Sent Events (`/api/chat`), runs in a subprocess per request, and supports stopping mid-stream.
+1. **Install and start.** Run the installer above, then `crucible`. The browser opens **Start here**.
+2. **Pick a model** on **Models**. Qwen2.5 0.5B Instruct (4-bit, ~0.28 GB) fits any Apple Silicon Mac and is the fastest first run. The card shows **Fits easily / Tight / Too big** based on this Mac's real RAM, plus size and licence. You can also download 1.5B, 3B or 7B, paste any Hugging Face MLX repo, or delete a local model.
+3. **Add data** on **Data**:
+   - upload JSONL/JSON/CSV (chat `messages`, `prompt`/`completion`, or mapped columns; system prompts and multi-turn conversations are kept; preference rows `prompt`/`chosen`/`rejected` are detected);
+   - or search **Hugging Face**, preview columns and first rows, map prompt/completion/system columns and import in one click;
+   - or use **Data Maker**: paste documents and ~10 example conversations, optionally call your own cloud API key (with a cost/privacy warning) or **Copy prompt** for any chat tool, then review, edit, delete and save.
+   All data is validated, deduped, oversized rows are dropped after real tokenization, and it is split 90/10 into train/valid.
+4. **Train** on **Train**. Basics are visible; **Advanced** is closed and holds LoRA rank, dropout, LR schedule, warmup, gradient accumulation, max sequence length, layers, save steps and seed. Each setting has a **?** help dot: what it does, a safe value, when to change. Press **Recommended** for safe defaults. Read the **Run plan**: usable rows, epochs → iterations, trainable %, memory estimate vs free RAM, time estimate, warnings, first-row preview with masked prompt vs trained completion, exact command preview. Press **Start training**.
+5. **Watch the run** on **Run**. Real loss + validation + a smoothed line, time left, speed, memory, and a hidden-by-default log. The **Brain** tab shows real adapter weight-delta norms and real next-token probabilities. After training: switch checkpoints, refine from the latest weights, fuse, export a portable bundle, or verify **Proof & artifacts**.
+6. **Test** on **Test**. Write or upload test questions (kept separate from training data), choose the run and an optional shared system prompt, then **Run comparison**. Mark each of the three answers Pass/Fail; scores and the highest score update from your real marks.
+7. **Save feedback** in **Playground**. Thumbs-up an answer, or click **Edit answer** to rewrite it. Both appear in **Data → Feedback**, where you can review/delete them and export a new SFT training file or a preference dataset (`prompt`/`chosen`/`rejected`) for ORPO/DPO.
+8. **Serve** on **Serve**. Choose a base model, base + adapter, or fused model; start the local API. Create several keys, each with its own saved system prompt and daily request limit, inspect request logs, and open the **unanswered questions** list. Use the **API tester** to send a real loopback request.
 
-### 6. Proof & portable bundle (`app/bundle.py`)
-- **Proof & artifacts** (Run screen, collapsible): exact trainer command reconstructed from run config; live artifact manifest (group, path, size, mtime, short SHA-256, recomputed on **Verify on disk**); timeline (created/started/finished/duration); dataset metadata and hash; raw trainer log head/tail samples; hard checks (run dir, config, adapter, metrics, log, train/valid rows, dataset hash, checkpoints, brain, fused match) and copyable reproduction commands. `all_ok` is true only when every hard check passes; fused staleness is reported separately.
-- **Portable bundle** (`data/exports/crucible-<RUN_ID>-bundle.zip`): `mlx/` fused model (if present, `.safetensors` stored uncompressed), `adapter/` active adapter + config + checkpoint note, `checkpoints/` best-validation checkpoint when it differs from the active one, `data/` train/valid rows and dataset metadata, `training/` config, metrics, brain, raw trainer log, votes, `proof.json`, `reproduce.sh`, `mac/` serve + adapter + curl scripts, `gpu/` PEFT-converted adapter (`adapter_model.safetensors`, `adapter_config.json`, `CONVERSION.json`), `train_peft.py`, `merge_adapter.py`, `chat_peft.py`, `requirements.txt`, `RUN_ON_GPU.md`, plus root `README.md` and `MANIFEST.json` with size + SHA-256 for every file. `.cache/` and `.DS_Store` are excluded.
-- **PEFT conversion**: MLX `lora_a [in, r]` → PEFT `lora_A.weight [r, in]`, MLX `lora_b [r, out]` → PEFT `lora_B.weight [out, r]`, float16, with `lora_alpha = 20 × rank` to match MLX's scale. Base-model mapping: `mlx-community/Qwen2.5-{0.5B,1.5B,3B}-Instruct-4bit` → `Qwen/Qwen2.5-{0.5B,1.5B,3B}-Instruct`.
+The bundled sample dataset (`examples/sample-hardware-shop.jsonl`, 167 rows) is available in the app; the repo does not pre-download models. First download uses your internet connection.
+
+---
+
+## What is inside
+
+### Start here and Run card
+Five-step state-driven checklist: **Models → Data → Train → Test → Serve**. Each step only marks done when real files/records exist. The persistent Run card shows the active job, download progress or API server status; on narrow windows it becomes a drawer behind the top-bar button. Light/dark follow the macOS setting; meaning is never conveyed by colour alone.
+
+### Models
+- Curated Qwen 2.5 Instruct 4-bit MLX catalog: **0.5B, 1.5B, 3B, 7B** — Apache 2.0, download size and parameter count shown.
+- RAM fit heuristic: `need = size_gb × 2.0 + 2.5`; **Fits easily** if `need <= 50%` of installed RAM, **Tight** if `<= 85%`, otherwise **Too big** (shown with text labels and icons, not colour only).
+- Any custom Hugging Face MLX repo id (safetensors + tokenizer), download with progress, set active, delete local model. Disk usage breakdown is shown here too.
+
+### Data
+- **Upload & saved**: JSONL/JSON/CSV; chat `messages` (multi-turn supported), `prompt`/`completion`, or arbitrary column mapping; optional `system` column. Validation report counts empty/invalid/duplicate/oversized rows; preview shows real rows, system prompts and multi-turn badges.
+- **Hugging Face**: live search sorted by downloads; size, licence, tags; inspect columns + first rows; one-click import with column mapping, split, max rows and name.
+- **Data Maker**: prompt asks for varied conversations including follow-ups, questions whose facts are missing from the documents, and off-topic refusals. Two paths: **Copy prompt** (offline; paste result back) or **own API key** (OpenAI / OpenRouter / Anthropic / custom OpenAI-compatible base URL). The cloud warning states that documents leave your Mac and cost provider tokens. The key is used for that request only and is never saved to the database, disk or logs (provider errors are redacted). Generated rows are parsed (JSONL/code fences tolerated) and go through a review table where you edit/delete before saving. Nothing is saved until you press Save.
+- **Feedback**: thumbs-up and edited answers from Playground; delete individual rows; export as a new SFT dataset, or export edited pairs as a preference dataset.
+
+### Train
+- **Methods as plug-ins** (`app/methods.py`): all methods share one trainer entry point.
+
+| Method | Status | Notes |
+| --- | --- | --- |
+| LoRA (SFT) | Available, recommended | Chat/CSV/multi-turn rows, `--mask-prompt`, real MLX training via `mlx-lm` |
+| ORPO | Available via `mlx-lm-lora` | Preference rows `prompt`/`chosen`/`rejected`; no reference model copy |
+| DPO | Available via `mlx-lm-lora` | Preference rows; uses a reference model copy and more memory |
+| PPO | Locked — “Needs a rented GPU” | Shown in the same interface; not runnable in this build |
+| KTO | Locked — “Needs a rented GPU” | Shown in the same interface; not runnable in this build |
+| Full fine-tuning | Locked — “Needs a rented GPU” | Shown in the same interface; not runnable in this build |
+
+  ORPO/DPO availability is checked at runtime; if `mlx-lm-lora` is missing the cards say so. Verified here with `mlx-lm 0.32.2` + `mlx-lm-lora 5.10.2` in the project `.venv` (requirements pin both).
+- **Basics** visible: model, dataset, epochs, batch size, learning rate. **Advanced** closed by default: LoRA rank, dropout, LR schedule, warmup, gradient accumulation, max sequence length, LoRA layers, save steps, seed. Every setting has a **?** help dot with what it does, safe value and when to change (from `/api/state`).
+- **Recommended** resets the form to safe defaults.
+- **Run plan** refreshes as settings change: usable rows, split, epochs → iterations, trainable params/%, memory estimate, time estimate (refined from finished runs on that model when available), save spacing, adapter size, warnings, masked-vs-trained sample rows and the exact **command preview**. Start is disabled with a plain explanation when blocked.
+- **Run screen**: live/recorded Loss (raw train loss, EMA smoothed line, validation points, tooltip, time left, speed, memory, iteration), hidden log console, Brain tab (real LoRA weight deltas per layer/module + real top-5 next-token probabilities), checkpoints (switch active, refine/continue from saved weights, fuse, portable bundle, Proof & artifacts with SHA-256 checks). NaN/Inf guard stops training and restores the last good checkpoint.
+- **Loss chart smoothing** is visualization only; tooltips show raw, smoothed and validation values.
+
+### Test
+- Test sets are separate from training data: write questions (one per line; optional expected answer after a tab, or comma-separated) or upload `.txt`/`.csv`/`.jsonl`/`.json`. Saved sets can be edited and deleted.
+- Comparison asks three arms on this Mac: **base**, **base + system prompt**, **trained** (base + active adapter + shared prompt). Uses the first 20 questions per run, up to 240 answer tokens, temperature 0/0.3/0.7.
+- Pass/Fail marks are saved per run, test set, question and column; score cards show passed / marked / total and percentage; a tied highest score is marked. No automatic LLM judge — you grade.
+
+### Serve
+- Source: fused model, base + adapter, or base model only. OpenAI-compatible proxy on `127.0.0.1:8080` (or next free port) with bearer auth in front of `mlx_lm.server`; model id reported as `crucible`; works with `/v1/chat/completions` (streaming and JSON), `/v1/completions`, `/v1/models`.
+- **Several API keys**: raw key shown once after creation, masked everywhere else; create/edit/delete.
+- **Per-key system prompt**: injected or merged into chat completion requests by the proxy.
+- **Per-key daily limit**: 0 = unlimited; over the limit returns HTTP 429.
+- **Request logs**: key, prompt, reply, status, latency, time; filter by key; clear; mark/unmark unanswered.
+- **Unanswered list**: automatically flags “I don't know”/refusal-style replies, plus manual marks; collected for adding to data.
+- **API tester**: real loopback request with status, latency, reply, JSON and masked request preview; refuses non-loopback hosts; shows real 401s and offline errors.
+- **Fuse & portable bundle**: `mlx_lm fuse` into `models/fused/<RUN>` with stale-checkpoint warning; bundle contains fused model (if present), active adapter, best checkpoint, data, config, metrics, brain, log, proof, reproduction scripts, Mac serve scripts, PEFT-converted adapter and CUDA scripts. The PEFT/CUDA scripts are math/structure verified only — no NVIDIA GPU was available to run them.
+
+---
+
+## Data folder, migration and disk use
+
+Default: `~/.crucible` (override with `CRUCIBLE_DATA=/path`).
+
+```
+~/.crucible/
+├── app.db        # SQLite: datasets, runs, votes, API keys, request logs, test sets, marks, feedback
+├── models/       # downloaded base models; models/fused/<RUN>/ fused models
+├── datasets/     # saved datasets as JSONL
+├── runs/<RUN>/   # config, train/valid rows, metrics.json, brain.json, trainer.log, checkpoints/
+├── adapters/     # active LoRA adapter per run
+└── exports/      # portable bundle zips + metadata
+```
+
+- **Disk use** is shown live in the sidebar footer (total + free space), on the Models screen (per-folder breakdown), and via `/api/state` → `disk`.
+- **Migration**: if the old repo-local `data/` folder still has entries and `CRUCIBLE_DATA` is not set, first start moves/merges them into `~/.crucible` entry by entry, leaves non-empty conflicts in place, and rewrites run paths in an existing database. Nothing is deleted on failure. This repo's own migration has already been run.
+- **Start clean**: stop Crucible and remove `~/.crucible` (or move it aside). To keep downloaded models, delete only `app.db` and the run/adapter/fused/dataset/export folders you don't need.
 
 ---
 
 ## Verify it
 
 ```bash
-cd "/Users/naitik/Documents/Default Project/Crucible"
-
-# 1) Unit tests: dataset validation/conversion, job state machine, brain delta math & verdicts,
-#    train command builder, checkpoint val-loss pairing, PEFT conversion, proof builder, job restore
 .venv/bin/python -m pytest tests/ -q
-# -> 21 passed
-
-# 2) Full acceptance smoke test (starts its own server if none is running)
 .venv/bin/python scripts/smoke_test.py --no-spawn --cleanup
 ```
 
-`scripts/smoke_test.py` drives the real HTTP API end to end: ensures the default 0.5B model is local (downloads it only if missing) → uploads `examples/sample-hardware-shop.jsonl` → preflight → starts a short training run → waits for completion → asserts real train/valid loss was logged and final loss < initial loss → asserts a non-empty `adapters.safetensors` → verifies `brain.json` has real snapshots with changing module Δ-norms and base-vs-adapter top-token probabilities that differ → verifies proof checks and manifest → switches the active checkpoint and back → evaluates two held-out prompts → refines the run (+10 iterations, linked to its parent) → fuses → starts the key-protected API → asserts 401 without the key → sends a real chat completion (model `"crucible"`) and checks the reply → probes the API through `/api/serve/probe` (200 valid key, 401 wrong/empty key, connection error offline, 400 non-loopback host) → downloads the portable bundle and checks MANIFEST, PEFT adapter, GPU/Mac scripts → removes the fused copy and confirms files are gone → serves a downloaded base model with zero runs → stops the API. `--cleanup` deletes only the runs and uploaded dataset the test created. Use `--no-spawn` against a server you already launched with `./run.sh`; `--port 7870` / `--url` targets another server.
+- `tests/test_backend.py` — unit tests for data parsing, system prompt preservation, multi-turn and preference rows, Data Maker prompt/parse, LoRA delta math and verdicts, job state, train commands, PEFT conversion, proof builder, API keys + proxy prompt merge + daily limit 429, test sets/marks, feedback export, request logs/unanswered, model fit labels.
+- `scripts/smoke_test.py` — end-to-end against a live server (starts its own if none; `--no-spawn` uses the one on port 7860): upload sample dataset → preflight → real MLX LoRA training → loss/brain/proof checks → checkpoint switch → base vs adapter evaluation → refine → fuse → key-protected API 401/200 → API tester probes (valid/wrong/empty/offline/non-loopback) → portable bundle + PEFT inspection → remove fused copy → serve base model → stop.
+- CLI/install checks: `bash -n install.sh`, `.venv/bin/python -m app.cli --help`, `curl -s http://127.0.0.1:7860/guide -o /dev/null -w '%{http_code} %{content_type}\n'`.
 
-Screenshots captured during verification live in `screenshots/` (all screens at 1280×800 and 1440×900, run loss/brain/confidence/checkpoint-stale/bundle, proof panel sections, API tester 200/401/empty/offline, export online/offline, playground chat, evaluate results, mobile 390×844 and tablet 768×1024, reduced motion).
+Real-app screenshots are in [`screenshots/`](screenshots/).
+
+---
+
+## Honest limits
+
+- **Small models.** Catalog is Qwen2.5 Instruct 4-bit 0.5B–7B (plus custom MLX repos). 0.5B is fast but often wrong; on a 167-row toy dataset it can score worse than the prompted base model, as the Test screenshot shows. 7B is Tight/Too big depending on RAM; fit labels use installed RAM, not live free memory, and are labelled as estimates. Custom repos depend on MLX-LM support.
+- **Training methods.** SFT, ORPO and DPO work locally through MLX / `mlx-lm-lora`. **PPO, KTO and full fine-tuning are not built** — they appear locked as “Needs a rented GPU”; no rented-GPU engine exists in this repo. No RLHF, vision or pretraining from scratch.
+- **One cloud exception, always labelled.** Data Maker can optionally send your documents to a cloud provider using your own key, with a cost/privacy warning; that path is not local. The key is request-only and not stored/logged. **Copy prompt** keeps documents on your Mac. Everything else (training, testing, evaluation, serving, chat) calls no external API; only model/dataset downloads use Hugging Face.
+- **Single managed job.** Download, train, probe, fuse and serve share one job slot; start API serving only when nothing else is running. Test comparison, evaluation and Playground chat run as short-lived subprocesses.
+- **Test scores are human marks.** Pass/fail is your judgment stored in SQLite; no external grading model is called. Comparisons use the first 20 questions per test set.
+- **Local API only.** `127.0.0.1`, no TLS, single local user, API keys stored plaintext in local SQLite (only masked in the UI/API listings). Do not expose port 8080 to a network or treat it as multi-tenant.
+- **PEFT/CUDA export not hardware-tested.** Conversion MLX → PEFT is unit-tested and structurally verified, but the generated NVIDIA training/merge/chat scripts were not executed on a CUDA GPU. The fused MLX model is Mac-only.
+- **Restart behavior.** Jobs are in-process. If the Crucible server is killed mid-job, non-serve jobs are marked failed on next start (checkpoints stay on disk) and stale serve records are cleared; restart the API from Serve.
+- **No telemetry, no accounts, no Docker.** Not built: GGUF export, Ollama import, activation-capture neuron view, multi-user hosting.
+
+### Stretch / later items — status
+
+| Item | Status |
+| --- | --- |
+| DPO / ORPO preference tuning | **Built and working** via `mlx-lm-lora` plug-in; use preference rows from edited feedback or upload |
+| PPO, KTO, full fine-tuning | **Locked** in the training UI as “Needs a rented GPU” (not built) |
+| Activation-capture neuron view | Not built — Brain shows real LoRA weight-delta norms instead |
+| GGUF export via `llama.cpp` | Not built |
+| Ollama import | Not built (Serve uses `mlx_lm.server` behind Crucible's proxy) |
+
+---
+
+## How Crucible compares
+
+> LLaMA-Factory targets NVIDIA GPUs. Mac support is limited and community-reported. Crucible is built for Apple Silicon first, using MLX.
+
+Crucible is much smaller in scope than LLaMA-Factory: it targets Apple Silicon Macs with MLX, keeps one local workflow (Models → Data → Train → Test → Serve), and intentionally locks heavy GPU-oriented methods instead of pretending they run. It is not a drop-in replacement for multi-GPU training or the full LLaMA-Factory method list.
 
 ---
 
@@ -114,78 +201,44 @@ Screenshots captured during verification live in `screenshots/` (all screens at 
 
 ```
 Crucible/
-├── run.sh                      # one-command launcher
+├── install.sh                  # one-line installer: uv + code + deps + `crucible` command
+├── run.sh                      # dev launcher (repo checkout)
+├── bin/crucible                # `crucible` command wrapper
 ├── requirements.txt
-├── docs/
-│   ├── Crucible-User-Guide.pdf # the PDF user guide (served at /guide)
-│   └── guide.html              # print source used to build the PDF
 ├── app/
-│   ├── main.py                 # FastAPI routes + static hosting + preflight
-│   ├── config.py               # paths, catalog, Python/uv resolution
-│   ├── db.py                   # SQLite store (datasets, runs, votes, active model)
-│   ├── data_prep.py            # parse / validate / dedupe / tokenize / split
-│   ├── jobs.py                 # single-active-job manager: download, train, probe, fuse, serve
-│   ├── train_worker.py         # mlx_lm.lora wrapper emitting @@C@@ JSON events
-│   ├── brain.py                # LoRA delta norms, verdict logic, snapshot helpers
-│   ├── brain_probe.py          # real base/adapter next-token top-5 forward passes
-│   ├── eval_worker.py          # base vs adapter generation
-│   ├── chat_worker.py          # streaming chat child process
-│   ├── api_proxy.py            # bearer-auth proxy in front of mlx_lm.server
-│   └── bundle.py               # proof builder, PEFT conversion, portable bundle, Mac/GPU scripts
-├── static/
-│   ├── index.html
-│   ├── styles.css              # Quiet Graphite design tokens & components
-│   ├── fonts/                  # self-hosted IBM Plex Sans and JetBrains Mono
-│   └── js/                     # app shell, API/UI/chart/brain modules, views/*
-│                               # (home, models, playground, datasets, train, evaluate, export, tester, runs)
-├── tests/test_backend.py       # 21 unit tests
+│   ├── cli.py                  # start server, pick port, open browser
+│   ├── main.py                 # FastAPI routes, preflight, HF, Data Maker, test sets, serve, guide
+│   ├── config.py               # ~/.crucible paths, migration, catalog, help text, disk usage
+│   ├── db.py                   # SQLite store: datasets, runs, votes, keys, logs, test sets, feedback
+│   ├── data_prep.py            # parse/validate/dedupe/tokenize/split, multi-turn & preference, Data Maker
+│   ├── jobs.py                 # job manager: download, HF search/train/probe/fuse/serve
+│   ├── methods.py              # training method plug-ins and locked reasons
+│   ├── train_worker.py         # mlx-lm SFT + mlx-lm-lora ORPO/DPO child process
+│   ├── brain.py / brain_probe.py / eval_worker.py / chat_worker.py
+│   ├── api_proxy.py            # key auth, prompt injection, daily limits, request logs
+│   └── bundle.py               # proof builder, PEFT conversion, portable bundle
+├── static/                     # index.html, styles.css, fonts/, js/ (+ views/*)
+├── docs/
+│   ├── index.html              # GitHub Pages landing page
+│   ├── guide.html              # user guide source
+│   └── Crucible-User-Guide.pdf # rendered guide served at /guide
+├── screenshots/                # real captures of the current UI
 ├── scripts/smoke_test.py       # end-to-end acceptance test
-├── examples/sample-hardware-shop.jsonl   # 167-row demo dataset
-├── data/                       # created at runtime: app.db, models/, datasets/, runs/, adapters/, exports/
-└── screenshots/                # verification captures
+├── examples/sample-hardware-shop.jsonl
+├── tests/test_backend.py
+└── LICENSE                     # MIT (app code; Qwen models are Apache 2.0)
 ```
-
-Runtime data stays inside `data/`: `data/app.db` (SQLite), `data/models/qwen2.5-0.5b-instruct-4bit`, `data/models/fused/<RUN>`, `data/datasets/*.jsonl`, `data/runs/<RUN>/{config.json, train.jsonl, valid.jsonl, metrics.json, brain.json, trainer.log, checkpoints/}`, `data/adapters/<RUN>/`, `data/exports/crucible-<RUN>-bundle.{zip,json}`.
-
----
-
-## Honest limits
-
-- **Small models only.** The catalog is Qwen2.5 Instruct 4-bit at 0.5B, 1.5B and 3B (you can also enter a custom Hugging Face MLX repo id). 0.5B–3B is the tested range; bigger models were not tried and will not fit comfortably on a 16 GB machine once training overhead is added. Custom repos must be MLX-compatible (safetensors + tokenizer).
-- **SFT only.** Training is LoRA supervised fine-tuning on chat-style (prompt → completion) data. No full fine-tuning, no DPO/RLHF, no vision, no pretraining from scratch.
-- **A small model on a small dataset still gives imperfect answers.** The bundled 0.5B model trained on 150 toy hardware-shop rows learns the tone, format and some facts, but can quote the wrong price or stock count for rows it saw rarely. Held-out evaluation on the 17 validation rows is correspondingly noisy. Use more varied rows and larger models when accuracy matters.
-- **Single job at a time.** Download, train, brain probing, fuse and serve share one job slot; a second job is refused with a clear message instead of competing for memory. That means the API server must be stopped before refining or fusing. Chat and evaluation are separate short-lived subprocesses.
-- **LoRA rank is selectable (8 / 16 / 32)**; default 8. `num_layers` selects the top `N` transformer layers (default 8 of 24; 0.5B) or all layers (24), so only those layers/modules appear in the brain graph (labeled explicitly, e.g. 56 of 168 modules for 8 layers of the 0.5B model, 168 of 168 for all layers). Deltas are norms of real weight changes, not per-neuron activations.
-- **Next-token probabilities in the Brain tab** come from one fixed held-out prompt per run (first validation user message) and top-5 tokens only. They are real forward-pass outputs, but one prompt does not characterize the whole model.
-- **Best validation checkpoint selection is empirical.** Validation loss is measured every `save_every` iterations, so a checkpoint is paired with the nearest validation point; a lower validation loss on 17 rows does not guarantee better chat answers. The showcase run kept the final adapter after side-by-side comparison.
-- **The local API is localhost-only** (`127.0.0.1`) with a generated bearer key and no TLS. `mlx_lm.server` itself warns it is not hardened for production; do not expose the port to a network. Only one API server runs at a time. The API Tester can only reach loopback hosts (`127.0.0.1`, `localhost`, `::1`) by design.
-- **Brain/replay probing adds time** to runs with many checkpoints because each probed checkpoint loads the base model + adapter for one forward pass. For long runs, probing is sampled (first, last, and up to six evenly spaced checkpoints).
-- **The PEFT GPU adapter is math, not a hardware test.** Conversion from MLX LoRA format (transposed A/B matrices, float16, `lora_alpha = 20 × rank`) and the GPU/Mac scripts are structurally verified in unit tests and by reading the generated bundle, but **no NVIDIA GPU was available on the build machine**. The GPU training/merge/chat scripts were syntax-checked only and have not been executed on CUDA hardware. Applying a LoRA trained on a 4-bit MLX base to a bf16 Hugging Face base is an approximation; expect close-but-not-identical behavior. The `mlx/` fused model is Mac-only and will not load in standard `transformers`.
-- **Fused copy vs adapter**: fusing bakes the *active* checkpoint into a standalone model. If you switch checkpoints afterwards, the fused folder is stale until you re-fuse; the UI and Proof say so. Removing the fused copy also removes the exported bundle zip.
-- **Restart behavior**: jobs are in-process. If the Crucible server itself is killed mid-job, non-serve jobs are marked failed on next start (saved checkpoints are kept) and any stale `serve` job record is cleared (no orphan server); start the API again from Export & Serve. Reloading the browser page is safe — it re-attaches to running jobs by polling.
-- **No GPU dashboard / no telemetry / no multi-user accounts.** One local user, one browser machine.
-
-### Stretch goals — status
-
-All stretch items were intentionally **skipped** so the acceptance-critical flow stays small and reliable:
-
-| Stretch idea | Status | Where it would go |
-| --- | --- | --- |
-| DPO / preference tuning from feedback pairs | Skipped | Playground feedback is stored, but training only SFT. Would require a DPO-capable trainer (not in `mlx-lm 0.32.2`'s `lora` command). |
-| Activation-capture neuron view | Skipped | Brain tab visualizes real LoRA weight deltas; capturing per-neuron activations would need hooks in the model forward pass. |
-| GGUF export via `llama.cpp` (`mlx_lm fuse --export-gguf`) | Skipped | Export bundles the MLX fused model + PEFT adapter; no `llama.cpp` dependency or GGUF conversion pipeline is bundled. |
-| Ollama import | Skipped | Serving uses `mlx_lm.server` behind Crucible's own proxy; no Ollama integration. |
 
 ---
 
 ## Troubleshooting
 
-- **Port 7860 already in use** — `run.sh` refuses to start and tells you; stop the other process or set `CRUCIBLE_PORT=7870 ./run.sh` (the smoke test accepts `--port` / `--url`).
-- **First download is slow** — 1.5B is ~1 GB and 3B ~2 GB over Hugging Face; the Models screen shows progress and logs, and the default 0.5B is already local.
-- **Model download interrupted** — the job is marked failed with the error; press Download again. Partial files stay in the Hugging Face cache and are resumed.
-- **Training refuses to start** — read the preflight plan card: it shows the exact blocker (dataset too small, model missing, RAM estimate too close to available memory, or another job is running).
-- **Refine or Fuse is disabled** — a job is running. Stop the API server (or wait for training/fuse/download to finish); only one managed job runs at a time.
-- **Fused model stale warning** — you changed the active checkpoint after fusing. Re-fuse from Export & Serve (or Run screen) to bake the selected checkpoint; or switch the checkpoint back.
-- **API test fails** — check the Run card on the right: it shows whether the server is still loading or exited, with the log tail. Use the **API tester** page: a 401 means the key is wrong or missing, a connection error means the server is not listening on that port. If port 8080 was busy, the API uses the next free port and the Export screen shows the actual URL.
-- **Tester refuses a URL** — only loopback targets (`127.0.0.1`, `localhost`, `::1`) are allowed. Use the port shown in Export & Serve.
-- **PDF guide link** — the PDF is built at `docs/Crucible-User-Guide.pdf` and served at `/guide`. If the link returns 404, rebuild it or run `python3 scripts/build_guide.py`.
+- **`crucible` not found** — `export PATH="$HOME/.local/bin:$PATH"` and open a new terminal.
+- **Port 7860 busy** — `crucible --port 7870`; if Crucible already answers `/api/health` on that port it opens the existing instance.
+- **Start training disabled** — read the Run plan blocker (missing model, dataset too small, memory estimate too high, or another job running). Stop the API server or wait for the active job.
+- **ORPO/DPO card shows install hint** — dependencies are incomplete; run `uv pip install --python .venv/bin/python -r requirements.txt` (or re-run install) and restart.
+- **Data Maker cloud failure** — check provider/model/key/base URL; the key is not saved, re-enter it next time. Use Copy prompt to stay offline.
+- **API 401 / 429** — 401 is a wrong or missing bearer key; 429 means that key reached its daily limit (raise it or wait for tomorrow, local date).
+- **Fused copy stale** — active checkpoint changed after fusing; re-fuse or switch back.
+- **Guide/PDF** — `/guide` serves `docs/Crucible-User-Guide.pdf` (or `docs/guide.html` if the PDF is absent). Rebuild the PDF from `docs/guide.html` with Chromium `page.pdf()` if you edit the guide.
+- **Start fresh** — stop Crucible, move or remove `~/.crucible` (models included) or delete just `app.db` + the run folders.

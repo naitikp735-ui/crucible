@@ -541,5 +541,155 @@ class JobRestoreTest(unittest.TestCase):
             self.assertIsNone(store.get_meta("current_job"))
 
 
+class Phase1to3Test(unittest.TestCase):
+    def test_multi_turn_rows_and_preference_rows(self):
+        text = "\n".join([
+            json.dumps(ex("hi", "hello")),
+            json.dumps({"messages": [
+                {"role": "system", "content": "Be brief."},
+                {"role": "user", "content": "pipe price?"},
+                {"role": "assistant", "content": "480"},
+                {"role": "user", "content": "and cement?"},
+                {"role": "assistant", "content": "410"},
+            ]}),
+            json.dumps({"messages": [{"role": "user", "content": "a"},
+                                     {"role": "assistant", "content": "b"},
+                                     {"role": "user", "content": "c"}]}),
+        ])
+        examples, report = data_prep.parse_dataset_text(text, "x.jsonl")
+        self.assertEqual(len(examples), 2)
+        self.assertEqual(report["multi_turn"], 1)
+        self.assertEqual(report["with_system"], 1)
+        plan = data_prep.plan_dataset(examples, FakeTokenizer(), 512)
+        multi = next(s for s in plan["samples"] if s["multi_turn"])
+        self.assertTrue(multi["note"].startswith("Multi-turn"))
+        self.assertEqual(multi["system"], "Be brief.")
+
+        pref, rep = data_prep.parse_dataset_text(json.dumps({
+            "prompt": "q", "chosen": "good", "rejected": "bad", "system": "S"}), "p.jsonl")
+        self.assertEqual(rep["preference_rows"], 1)
+        rows = data_prep.preference_rows(pref)
+        self.assertEqual(rows, [{"prompt": "System: S\n\nq", "chosen": "good", "rejected": "bad"}])
+
+        csv_pref = "prompt,chosen,rejected\nq,good,bad\n"
+        pex, prep = data_prep.parse_dataset_text(csv_pref, "p.csv")
+        self.assertEqual(prep["preference_rows"], 1)
+        self.assertEqual(data_prep.preference_rows(pex)[0]["chosen"], "good")
+
+    def test_data_maker_prompt_and_parse(self):
+        prompt = data_prep.data_maker_prompt("Pipe is 480.", '{"messages":[]}', 30)
+        self.assertIn("about 30 NEW conversations", prompt)
+        for phrase in ("follow-up", "missing from the documents", "off-topic", "JSON Lines"):
+            self.assertIn(phrase, prompt)
+        fenced = "```jsonl\n" + json.dumps(ex("q", "a")) + "\n```"
+        examples, report = data_prep.parse_generated_conversations(fenced)
+        self.assertEqual(len(examples), 1)
+        self.assertEqual(report["valid"], 1)
+        self.assertEqual(data_prep.parse_generated_conversations("not json")[0], [])
+
+    def test_model_fit_labels(self):
+        self.assertEqual(jobs.model_fit(0.3, 16)["fit_label"], "Fits easily")
+        self.assertEqual(jobs.model_fit(4.3, 16)["fit_label"], "Tight")
+        self.assertEqual(jobs.model_fit(4.3, 8)["fit_label"], "Too big")
+        self.assertEqual(jobs.model_fit(None, 16)["fit"], "unknown")
+
+    def test_store_test_sets_feedback_logs_and_limits(self):
+        from app.db import Store, log_api_request
+        with tempfile.TemporaryDirectory() as td:
+            store = Store(Path(td) / "test.db")
+            ts = store.add_test_set("My test", [
+                {"prompt": "q1", "system": "", "expected": ""},
+                {"prompt": "q2", "system": "S", "expected": "a2"},
+            ])
+            self.assertEqual(len(store.list_test_sets()), 1)
+            self.assertEqual(store.get_test_set(ts["id"])["items"][1]["expected"], "a2")
+            store.set_test_mark("RUN_1", ts["id"], "k1", "trained", True)
+            store.set_test_mark("RUN_1", ts["id"], "k1", "base", False)
+            store.set_test_mark("RUN_1", ts["id"], "k1", "trained", False)
+            marks = {m["column_name"]: m["passed"] for m in store.list_test_marks("RUN_1", ts["id"])}
+            self.assertEqual(marks, {"trained": 0, "base": 0})
+            with self.assertRaises(ValueError):
+                store.set_test_mark("RUN_1", ts["id"], "k1", "nope", True)
+            self.assertTrue(store.delete_test_set(ts["id"]))
+            self.assertEqual(store.list_test_marks("RUN_1", ts["id"]), [])
+
+            up = store.add_feedback("RUN_1", "run:RUN_1", "q1", "good answer", kind="up",
+                                    system_prompt="S")
+            ed = store.add_feedback("RUN_1", "run:RUN_1", "q2", "wrong", kind="edited",
+                                    edited="right answer")
+            with self.assertRaises(ValueError):
+                store.add_feedback("", "", "q", "a", kind="down")
+            examples = store.feedback_examples(kinds=("up", "edited"))
+            self.assertEqual(len(examples), 2)
+            up_ex = next(e for e in examples if e["messages"][-2]["content"] == "q1")
+            self.assertEqual(up_ex["messages"][0], {"role": "system", "content": "S"})
+            pref = store.feedback_examples(kinds=("edited",), include_preference=True)
+            self.assertEqual(pref, [{"prompt": "q2", "chosen": "right answer", "rejected": "wrong"}])
+            self.assertTrue(store.delete_feedback(ed["id"]))
+            self.assertEqual(len(store.list_feedback()), 1)
+
+            row = store.create_api_key(label="limited", daily_limit=2)
+            log_api_request(store.path, row["id"], "limited", "POST", "/v1/chat/completions",
+                                  "q", "I don't know", 200, 10)
+            self.assertEqual(store.usage_today(row["id"]), 1)
+            logs = store.list_api_logs()
+            self.assertEqual(len(logs), 1)
+            self.assertEqual(logs[0]["unanswered"], 1)
+            self.assertEqual(len(store.list_unanswered()), 1)
+            updated = store.mark_request(logs[0]["id"], unanswered=False, manual=True)
+            self.assertEqual(updated["unanswered"], 0)
+            self.assertEqual(store.list_unanswered(), [])
+            self.assertEqual(store.clear_api_logs(), 1)
+            self.assertEqual(store.list_api_logs(), [])
+            with self.assertRaises(ValueError):
+                store.create_api_key(label="bad", daily_limit="many")
+            for _ in range(3):
+                log_api_request(store.path, row["id"], "limited", "POST", "/v1/chat/completions",
+                                      "q", "done", 200, 5)
+            self.assertEqual(store.usage_today(row["id"]), 3)
+
+    def test_proxy_daily_limit_returns_429_and_logs(self):
+        from fastapi.testclient import TestClient
+        from app.api_proxy import create_app
+        from app.db import Store
+
+        class Upstream(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                n = int(self.headers.get("content-length") or 0)
+                body = json.loads(self.rfile.read(n) or b"{}")
+                raw = json.dumps({"model": body.get("model"), "choices": [{"message": {
+                    "role": "assistant", "content": "I do not know that."}}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+        threading.Thread(target=upstream.serve_forever, daemon=True).start()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                store = Store(Path(td) / "test.db")
+                key = store.create_api_key(label="cap", daily_limit=1)
+                proxy = create_app(f"http://127.0.0.1:{upstream.server_address[1]}", db_path=store.path)
+                with TestClient(proxy) as client:
+                    h = {"Authorization": f"Bearer {key['key']}"}
+                    body = {"model": "x", "messages": [{"role": "user", "content": "unknown?"}]}
+                    r1 = client.post("/v1/chat/completions", headers=h, json=body)
+                    self.assertEqual(r1.status_code, 200)
+                    r2 = client.post("/v1/chat/completions", headers=h, json=body)
+                    self.assertEqual(r2.status_code, 429)
+                    logs = store.list_api_logs()
+                    self.assertEqual(len(logs), 1)
+                    self.assertEqual(logs[0]["unanswered"], 1)
+                    self.assertEqual(logs[0]["status"], 200)
+        finally:
+            upstream.shutdown()
+            upstream.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()

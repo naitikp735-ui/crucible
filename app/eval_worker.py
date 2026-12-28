@@ -1,4 +1,8 @@
-"""Evaluate base vs base+adapter on prompts (loads each model once)."""
+"""Generate model answers for comparison (one model load per mode).
+
+Legacy mode: base vs base+adapter (answer item system prompts).
+Triple mode (Test screen): base vs base+system prompt vs trained adapter.
+"""
 import argparse
 import json
 import sys
@@ -26,6 +30,16 @@ def build_eval_messages(item):
     return messages
 
 
+def _item_prompt(item):
+    if isinstance(item, dict):
+        return str(item.get("prompt") or item.get("question") or "")
+    return str(item or "")
+
+
+def _item_system(item):
+    return str(item.get("system") or "").strip() if isinstance(item, dict) else ""
+
+
 def render_eval_prompt(tokenizer, messages):
     if hasattr(tokenizer, "apply_chat_template"):
         return tokenizer.apply_chat_template(
@@ -41,33 +55,64 @@ def main():
                     help="JSON list of prompt strings or {prompt, system} objects")
     ap.add_argument("--max-tokens", type=int, default=200)
     ap.add_argument("--temperature", type=float, default=0.0)
+    ap.add_argument("--triple", action="store_true",
+                    help="Compare base, base+system prompt, and trained adapter")
+    ap.add_argument("--system", default="", help="System prompt for the prompted/trained columns")
     args = ap.parse_args()
 
     from mlx_lm import load
     from mlx_lm.generate import stream_generate
     from mlx_lm.sample_utils import make_sampler
 
-    def run_all(items, model_path, adapter_path):
-        model, tokenizer = load(model_path, adapter_path=adapter_path)
-        sampler = make_sampler(temp=args.temperature)
-        replies = []
-        for item in items:
-            prompt = render_eval_prompt(tokenizer, build_eval_messages(item))
-            text = "".join(
-                r.text for r in stream_generate(
-                    model, tokenizer, prompt, max_tokens=args.max_tokens, sampler=sampler)
-                if r.text)
-            replies.append(text.strip())
-        return replies
+    def generate(model, tokenizer, messages):
+        prompt = render_eval_prompt(tokenizer, messages)
+        return "".join(
+            r.text for r in stream_generate(
+                model, tokenizer, prompt, max_tokens=args.max_tokens, sampler=sampler)
+            if r.text).strip()
 
     try:
         items = json.loads(args.prompts)
         if not isinstance(items, list) or not items:
             raise ValueError("prompts must be a non-empty list")
+        sampler = make_sampler(temp=args.temperature)
         emit({"event": "stage", "stage": "base"})
-        base = run_all(items, args.model, None)
+        base_model, base_tokenizer = load(args.model)
+        if args.triple:
+            default_system = str(args.system or "").strip()
+            base_answers, prompted_answers = [], []
+            for item in items:
+                base_answers.append(generate(base_model, base_tokenizer,
+                                             [{"role": "user", "content": _item_prompt(item)}]))
+                system = _item_system(item) or default_system
+                msgs = []
+                if system:
+                    msgs.append({"role": "system", "content": system})
+                msgs.append({"role": "user", "content": _item_prompt(item)})
+                prompted_answers.append(generate(base_model, base_tokenizer, msgs))
+            del base_model
+            emit({"event": "stage", "stage": "trained"})
+            trained_model, trained_tokenizer = load(args.model, adapter_path=args.adapter_path)
+            trained_answers = []
+            for item in items:
+                system = _item_system(item) or default_system
+                msgs = []
+                if system:
+                    msgs.append({"role": "system", "content": system})
+                msgs.append({"role": "user", "content": _item_prompt(item)})
+                trained_answers.append(generate(trained_model, trained_tokenizer, msgs))
+            emit({"event": "done", "base": base_answers, "prompted": prompted_answers,
+                  "trained": trained_answers})
+            return
+        base = []
+        for item in items:
+            base.append(generate(base_model, base_tokenizer, build_eval_messages(item)))
+        del base_model
         emit({"event": "stage", "stage": "adapter"})
-        adapter = run_all(items, args.model, args.adapter_path)
+        adapter_model, adapter_tokenizer = load(args.model, adapter_path=args.adapter_path)
+        adapter = []
+        for item in items:
+            adapter.append(generate(adapter_model, adapter_tokenizer, build_eval_messages(item)))
         emit({"event": "done", "base": base, "adapter": adapter})
     except Exception as e:
         traceback.print_exc()
