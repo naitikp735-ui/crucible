@@ -1,6 +1,6 @@
 // Test: write/upload test questions separate from training data, compare base vs base+prompt vs trained, mark pass/fail.
 import { api, getWizard, setWizard } from '../api.js';
-import { icon, esc, toast, fmtInt, fmtDateTime, confirmDialog, spinner, helpDot } from '../ui.js';
+import { icon, esc, toast, fmtInt, fmtDateTime, confirmDialog, spinner, helpDot, copyText } from '../ui.js';
 
 let root = null;
 let ctx = null;
@@ -24,12 +24,19 @@ let compareError = '';
 let results = null; // {results, scores, marks, total_items, truncated, system, run_id, test_set_id}
 let loadingMarks = false;
 let marksToken = 0;
+// "Make test questions from a dataset" generator
+let genDatasetId = '';
+let genCount = 10;
+let genPrompt = '';
+let genReply = '';
+let genBusy = false;
 
 export function mount(el, context, params) {
   ctx = context; root = el; stateRef = null; sets = []; setsSig = ''; selectedSetId = null; selectedSet = null;
   editorText = ''; editorName = ''; editorOpen = false; editorError = ''; savingSet = false;
   runId = params?.runId || ''; systemPrompt = ''; maxTokens = 160; temperature = 0;
   comparing = false; compareError = ''; results = null; loadingMarks = false;
+  genDatasetId = ''; genCount = 10; genPrompt = ''; genReply = ''; genBusy = false;
 
   root.innerHTML = `
     <div class="page-head">
@@ -51,6 +58,32 @@ export function mount(el, context, params) {
             </div>
             <div id="test-editor"></div>
           </div>
+          <details class="test-gen" id="test-gen">
+            <summary>${icon('wand', 14)} Make test questions from a dataset</summary>
+            <div class="stack-sm test-gen-body">
+              <p class="help">Pick a saved dataset and how many unseen questions you want. Crucible builds a prompt you can paste into any chat tool — the same chat where you created the data works best. Bring the reply back here to review and save it as a test set. No API key needed.</p>
+              <div class="test-gen-controls">
+                <div class="field"><label for="test-gen-dataset">Dataset</label><select class="select" id="test-gen-dataset"><option value="">Loading datasets…</option></select></div>
+                <div class="field test-gen-count"><label for="test-gen-count">How many questions</label><input class="input" type="number" id="test-gen-count" min="4" max="20" step="1" value="${genCount}"></div>
+                <button class="btn btn-secondary" type="button" id="test-gen-build">${icon('file', 14)} Build prompt</button>
+              </div>
+              <div id="test-gen-prompt-wrap" hidden>
+                <div class="field">
+                  <div class="row-between"><label for="test-gen-prompt">Prompt for any chat tool</label>
+                    <button class="btn btn-ghost btn-sm" type="button" id="test-gen-copy">${icon('copy', 13)} Copy prompt</button></div>
+                  <textarea class="textarea mono-input" id="test-gen-prompt" rows="7" readonly></textarea>
+                  <p class="help">Paste this into ChatGPT, Claude, Gemini or any chat tool. The reply should be JSONL lines — paste it below.</p>
+                </div>
+              </div>
+              <div class="field"><label for="test-gen-reply">Paste the reply here <span class="label-hint">JSONL, JSON or one question per line</span></label>
+                <textarea class="textarea mono-input" id="test-gen-reply" rows="4" placeholder='{"prompt":"…","expected":"…"}'>${esc(genReply)}</textarea></div>
+              <div id="test-gen-err"></div>
+              <div class="row">
+                <button class="btn btn-primary" type="button" id="test-gen-use">${icon('edit', 14)} Review &amp; save as test set</button>
+                <span class="help">Opens the test set editor with your pasted questions so you can review and edit them before saving. Nothing is saved yet.</span>
+              </div>
+            </div>
+          </details>
         </div>
       </section>
 
@@ -87,6 +120,7 @@ export function mount(el, context, params) {
   root.querySelector('#test-max').addEventListener('change', e => { maxTokens = Number(e.target.value) || 160; });
   root.querySelector('#test-temp').addEventListener('change', e => { temperature = Number(e.target.value) || 0; });
   root.querySelector('#test-run-btn').addEventListener('click', runComparison);
+  setupTestGen();
   renderEditor();
 
   return {
@@ -96,9 +130,92 @@ export function mount(el, context, params) {
       renderSets(s);
       renderRunOptions(s);
       renderCompareNote(s);
+      renderGenDatasets(s);
     },
     destroy: () => { root = null; },
   };
+}
+
+// ---------- make test questions from a dataset ----------
+
+function setupTestGen() {
+  const sel = root.querySelector('#test-gen-dataset');
+  const countEl = root.querySelector('#test-gen-count');
+  const buildBtn = root.querySelector('#test-gen-build');
+  const wrap = root.querySelector('#test-gen-prompt-wrap');
+  const promptEl = root.querySelector('#test-gen-prompt');
+  const replyEl = root.querySelector('#test-gen-reply');
+  const errEl = root.querySelector('#test-gen-err');
+  const showError = msg => { if (errEl) errEl.innerHTML = msg ? `<div class="inline-error">${icon('warn', 14)}<span>${esc(msg)}</span></div>` : ''; };
+
+  sel.addEventListener('change', () => {
+    genDatasetId = sel.value;
+    genPrompt = '';
+    wrap.hidden = true;
+    showError('');
+  });
+  countEl.addEventListener('input', () => { genCount = Number(countEl.value) || 10; });
+  replyEl.addEventListener('input', () => { genReply = replyEl.value; showError(''); });
+
+  buildBtn.addEventListener('click', async () => {
+    if (genBusy) return;
+    genDatasetId = sel.value;
+    if (!genDatasetId) { toast('Pick a saved dataset first.', 'warn'); return; }
+    const count = Math.max(4, Math.min(20, Math.round(Number(countEl.value) || 10)));
+    countEl.value = String(count); genCount = count;
+    genBusy = true; buildBtn.disabled = true; buildBtn.innerHTML = spinner('Building…'); showError('');
+    try {
+      const res = await api('/api/test-sets/prompt', { method: 'POST', body: { dataset_id: genDatasetId, count } });
+      genPrompt = res.prompt || '';
+      promptEl.value = genPrompt;
+      wrap.hidden = !genPrompt;
+      toast(`Prompt ready for ${res.count} questions from ${res.dataset_name}.`, 'success');
+    } catch (err) {
+      genPrompt = ''; wrap.hidden = true; showError(err.message);
+      toast(err.message, 'error');
+    }
+    genBusy = false; buildBtn.disabled = false; buildBtn.innerHTML = `${icon('file', 14)} Build prompt`;
+  });
+
+  root.querySelector('#test-gen-copy').addEventListener('click', async () => {
+    if (!genPrompt) return;
+    await copyText(genPrompt, 'Prompt copied — paste it into any chat tool');
+  });
+
+  root.querySelector('#test-gen-use').addEventListener('click', () => {
+    const text = replyEl.value.trim();
+    if (!text) { showError("Paste the chat tool's reply first."); return; }
+    const parsed = parseQuestionText(text);
+    if (parsed.error) { showError(parsed.error); return; }
+    const ds = (stateRef?.datasets || []).find(d => d.id === genDatasetId);
+    editorOpen = true; editorError = '';
+    editorName = `${ds?.name || 'Dataset'} — unseen questions`.slice(0, 80);
+    editorText = text;
+    genReply = text;
+    showError('');
+    renderEditor();
+    root.querySelector('#test-editor')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    toast(`Loaded ${parsed.items.length} question${parsed.items.length === 1 ? '' : 's'} into the editor — review and save.`, 'info');
+  });
+}
+
+function renderGenDatasets(s) {
+  const sel = root?.querySelector('#test-gen-dataset');
+  if (!sel) return;
+  const datasets = s.datasets || [];
+  const sig = JSON.stringify(datasets.map(d => [d.id, d.name, d.rows]));
+  if (sel.dataset.sig !== sig) {
+    sel.dataset.sig = sig;
+    const prev = genDatasetId || sel.value;
+    sel.innerHTML = datasets.length
+      ? datasets.map(d => `<option value="${esc(d.id)}">${esc(d.name)} · ${fmtInt(d.rows)} rows</option>`).join('')
+      : '<option value="">No saved datasets yet — make one in Data</option>';
+    if (datasets.some(d => d.id === prev)) sel.value = prev;
+    else sel.value = datasets[0]?.id || '';
+    genDatasetId = sel.value;
+  }
+  const buildBtn = root.querySelector('#test-gen-build');
+  if (buildBtn && !genBusy) buildBtn.disabled = !datasets.length;
 }
 
 // ---------- test sets ----------
@@ -169,8 +286,10 @@ function onSetListClick(e) {
 }
 
 function parseQuestionText(text) {
-  const raw = String(text || '').trim();
+  let raw = String(text || '').trim();
   if (!raw) return { items: [], error: 'Add at least one test question.' };
+  const fenced = raw.match(/```[a-zA-Z0-9_-]*\s*([\s\S]*?)```/);
+  if (fenced) raw = fenced[1].trim();
   // JSON array or JSONL objects
   if (raw.startsWith('[') || raw.startsWith('{')) {
     try {

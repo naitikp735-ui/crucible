@@ -90,6 +90,31 @@ function currentRun(s) {
   return doneRuns(s).find(r => r.id === runId) || null;
 }
 
+function ckptText(v) {
+  return v === undefined || v === null || v === '' || String(v) === 'final' ? 'final' : `step ${v}`;
+}
+
+function ckptIsBest(run, v) {
+  if (!run || run.best_step === undefined || run.best_step === null) return false;
+  if (String(v) === String(run.best_step)) return true;
+  return String(v) === 'final' && Number(run.best_step) === Number(run.iters);
+}
+
+function needsBestCkpt(run) {
+  if (!run || run.verdict?.code !== 'overfitting') return false;
+  if (run.best_step === undefined || run.best_step === null) return false;
+  return !ckptIsBest(run, run.active_checkpoint ?? 'final');
+}
+
+function serveCkptText(s, serve) {
+  if (!serve || !serve.ref) return '';
+  const r = (s?.runs || []).find(x => x.id === serve.ref);
+  if (!r) return '';
+  if (serve.source_kind === 'run') return ckptText(r.active_checkpoint ?? 'final');
+  if (serve.source_kind === 'fused') return r.fused_checkpoint != null ? ckptText(r.fused_checkpoint) : '';
+  return '';
+}
+
 function render(s) {
   if (!root) return;
   const runs = doneRuns(s);
@@ -126,11 +151,17 @@ function render(s) {
 
 function sourceOptions(s, run) {
   const opts = [];
+  const overfit = run?.verdict?.code === 'overfitting' ? 'Overfit' : '';
   if (run?.fused_path) {
-    opts.push({ value: 'fused', kind: 'fused', ref: runId, title: 'Fused model', desc: `${runId} · adapter baked in · checkpoint ${run.active_checkpoint ?? 'final'}`, badge: 'Recommended' });
+    const fusedCk = run.fused_checkpoint;
+    const fusedDesc = fusedCk !== undefined && fusedCk !== null
+      ? `${runId} · adapter baked in · checkpoint ${ckptText(fusedCk)}${ckptIsBest(run, fusedCk) ? ' · best validation' : ''}`
+      : `${runId} · adapter baked in · checkpoint not recorded (re-fuse to update)`;
+    opts.push({ value: 'fused', kind: 'fused', ref: runId, title: 'Fused model', desc: fusedDesc, badge: 'Recommended', warn: overfit });
   }
   if (run) {
-    opts.push({ value: 'run', kind: 'run', ref: runId, title: 'Base + adapter', desc: `${runId} · LoRA applied at load time` });
+    const activeCk = run.active_checkpoint ?? 'final';
+    opts.push({ value: 'run', kind: 'run', ref: runId, title: 'Base + adapter', desc: `${runId} · checkpoint ${ckptText(activeCk)}${ckptIsBest(run, activeCk) ? ' · best validation' : ''} · LoRA applied at load time`, warn: overfit });
   }
   const bases = (s.models || []).filter(m => m.downloaded && m.kind !== 'fused');
   bases.sort((a, b) => (b.slug === s.active_model ? 1 : 0) - (a.slug === s.active_model ? 1 : 0));
@@ -204,10 +235,12 @@ function renderApi(s) {
 
   const sig = JSON.stringify({
     serve: serve ? [serve.url, serve.api_key, serve.ref, serve.source_kind, serve.started_at, serve.api_key_id, serve.label] : null,
+    servedRun: serve && serve.source_kind !== 'model' ? (() => { const r = (s.runs || []).find(x => x.id === serve.ref); return r ? [r.active_checkpoint ?? 'final', r.best_step ?? null, r.verdict?.code || '', r.fused_checkpoint ?? null] : null; })() : null,
     serveStarting: serveStarting ? [serveJob.status, serveJob.progress?.pct, serveJob.progress?.detail, (serveJob.log_tail || []).slice(-3)] : null,
     serveFailed: serveFailed ? [serveJob.error, serveJob.finished_at] : null,
     anyBusy: anyBusy ? [job.kind, job.ref, job.status] : null,
-    chosen: chosen?.value, opts: opts.map(o => o.value), runId, snippetTab, keyVisible, testLoading, testResult,
+    chosen: chosen?.value, opts: opts.map(o => [o.value, o.desc, o.warn || '', o.badge || '']), runId, snippetTab, keyVisible, testLoading, testResult,
+    runCk: run ? [run.active_checkpoint ?? 'final', run.best_step ?? null, run.verdict?.code || '', run.fused_checkpoint ?? null, !!run.fused_exists, !!run.fused_path, run.fused_stale, run.iters] : null,
   });
   if (sig === apiSig) return;
   apiSig = sig;
@@ -215,12 +248,21 @@ function renderApi(s) {
   if (serve) {
     const sn = snippets(serve);
     const active = snippetTab === 'curl' ? sn.curl : sn.js;
+    const serveCk = serveCkptText(s, serve);
+    const servedRun = serve.source_kind === 'model' ? null : (s.runs || []).find(x => x.id === serve.ref);
+    let onlineWarn = '';
+    if (servedRun && serve.source_kind === 'run' && needsBestCkpt(servedRun)) {
+      onlineWarn = `<div class="notice notice-warn api-warn-row">${icon('warn', 15)}
+        <span><strong>${esc(servedRun.id)}</strong> is serving its <strong>${esc(ckptText(servedRun.active_checkpoint ?? 'final'))}</strong> adapter, but its verdict is ${esc(servedRun.verdict?.label || 'overfitting')}. Stop the API server below, then click <strong>Use best checkpoint (step ${esc(servedRun.best_step)})</strong> to serve the better one.</span>
+      </div>`;
+    }
     body.innerHTML = `
       <div class="api-online">
         <div class="api-online-head">
           <div><span class="live-tag"><i></i>API online</span><h3>Local OpenAI-compatible endpoint</h3></div>
-          <span class="tag tag-lime">${serve.source_kind === 'model' ? `Base model · ${esc(serve.label || serve.ref)}` : serve.source_kind === 'fused' ? `Fused ${esc(serve.ref)}` : `${esc(serve.ref)} adapter`}</span>
+          <span class="tag tag-lime">${serve.source_kind === 'model' ? `Base model · ${esc(serve.label || serve.ref)}` : serve.source_kind === 'fused' ? `Fused ${esc(serve.ref)}${serveCk ? ` · checkpoint ${esc(serveCk)}` : ''}` : `${esc(serve.ref)} adapter${serveCk ? ` · checkpoint ${esc(serveCk)}` : ''}`}</span>
         </div>
+        ${onlineWarn}
         <div class="api-info-grid">
           <div class="api-info"><span class="mono-label">Base URL</span><div class="copy-line"><code>${esc(serve.base_url)}</code><button class="icon-btn" data-ex-action="copy-url" aria-label="Copy base URL" title="Copy base URL">${icon('copy', 14)}</button></div></div>
           <div class="api-info"><span class="mono-label">Chat endpoint</span><div class="copy-line"><code>${esc(serve.url)}/chat/completions</code></div></div>
@@ -272,6 +314,15 @@ function renderApi(s) {
   let why = '';
   if (serveStarting) why = 'Server is starting…';
   else if (anyBusy) why = `${job.label || job.kind} is running. Only one managed job at a time.`;
+  let warnHtml = '';
+  if (run && needsBestCkpt(run)) {
+    const best = run.best_step;
+    const servingThis = s.serve && s.serve.source_kind === 'run' && s.serve.ref === runId;
+    warnHtml = `<div class="notice notice-warn api-warn-row">${icon('warn', 15)}
+      <span><strong>${esc(runId)}</strong> verdict: ${esc(run.verdict?.label || 'overfitting')}. Active adapter is <strong>${esc(ckptText(run.active_checkpoint ?? 'final'))}</strong>; best validation checkpoint is <strong>step ${esc(best)}</strong>.${run.fused_exists ? ' A fused model keeps its baked checkpoint until you re-fuse.' : ''}</span>
+      <button class="btn btn-secondary btn-sm" type="button" data-ex-action="use-best-ckpt" ${servingThis ? 'disabled' : ''} title="${servingThis ? 'Stop the API server first' : `Switch the active adapter to step ${esc(best)}`}">Use best checkpoint (step ${esc(best)})</button>
+    </div>`;
+  }
   body.innerHTML = `
     <div class="api-intro">
       <p>The API server loads one model once, then answers <code>/v1/chat/completions</code>, <code>/v1/completions</code> and <code>/v1/models</code>. Crucible puts a bearer-auth proxy in front of MLX's server and binds it to localhost only.</p>
@@ -283,13 +334,16 @@ function renderApi(s) {
           <input type="radio" name="ex-source" value="${esc(o.value)}" ${chosen?.value === o.value ? 'checked' : ''}>
           <span class="choice-radio"><i></i></span>
           <span class="source-main"><strong>${esc(o.title)}</strong><small>${esc(o.desc)}</small></span>
-          ${o.badge ? `<span class="tag tag-lime">${esc(o.badge)}</span>` : `<span class="tag">${o.kind === 'run' ? 'Adapter' : o.kind === 'model' ? 'Base' : 'Fused'}</span>`}
+          <span class="source-tags">${o.warn ? `<span class="tag tag-amber">${esc(o.warn)}</span>` : ''}${o.badge ? `<span class="tag tag-lime">${esc(o.badge)}</span>` : `<span class="tag">${o.kind === 'run' ? 'Adapter' : o.kind === 'model' ? 'Base' : 'Fused'}</span>`}</span>
         </label>`).join('') : `<div class="inline-empty">No downloaded models yet. <a href="#/models">Download a model</a> first.</div>`}
     </fieldset>
+    ${warnHtml}
     ${statusHtml}
     <div class="api-start-row">
-      <button class="btn btn-primary btn-lg" data-ex-action="start-serve" ${startDisabled ? 'disabled' : ''}>${serveStarting ? spinner('Starting…') : `${icon('play', 14)} Start local API`}</button>
-      <a class="btn btn-secondary btn-lg" href="#/tester">${icon('key', 14)} Open API tester</a>
+      <div class="api-start-buttons">
+        <button class="btn btn-primary btn-lg" data-ex-action="start-serve" ${startDisabled ? 'disabled' : ''}>${serveStarting ? spinner('Starting…') : `${icon('play', 14)} Start local API`}</button>
+        <a class="btn btn-secondary btn-lg" href="#/tester">${icon('key', 14)} Open API tester</a>
+      </div>
       <span class="plan-block-note">${esc(why || 'Binds 127.0.0.1:8080 (or next free port). Uses the default key from section 2.')}</span>
     </div>
     <div class="api-preview">
@@ -685,6 +739,22 @@ async function onClick(e) {
   const s = stateRef || {};
   const run = currentRun(s);
 
+  if (action === 'use-best-ckpt') {
+    const step = run?.best_step;
+    if (!run || step === undefined || step === null) return;
+    btn.disabled = true; btn.innerHTML = spinner('Switching…');
+    try {
+      await api(`/api/runs/${encodeURIComponent(runId)}/checkpoint`, { method: 'POST', body: { step: Number(step) } });
+      toast(`Active adapter switched to step ${step} (best validation).`, 'success', 'Checkpoint switched');
+      runsSig = ''; apiSig = ''; fuseSig = '';
+      await ctx.refresh(true);
+      render(stateRef || {});
+    } catch (err) {
+      toast(err.message, 'error', 'Checkpoint not switched');
+      apiSig = ''; renderApi(stateRef || {});
+    }
+    return;
+  }
   if (action === 'fuse') {
     if (!run) return;
     if (run.fused_path) {

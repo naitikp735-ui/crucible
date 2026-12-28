@@ -447,6 +447,7 @@ def state():
             "rank": cfg.get("rank", 8), "num_layers": cfg.get("num_layers"),
             "active_checkpoint": active, "best_step": best.get("step") if best else None,
             "fused_exists": fused_exists, "fused_stale": fused_stale,
+            "fused_checkpoint": cfg.get("fused_checkpoint"),
             "resumed_from": cfg.get("resumed_from"),
             "has_adapter": (Path(r["adapter_path"]) / "adapters.safetensors").exists(),
         })
@@ -1217,6 +1218,32 @@ def test_set_get(ts_id: str):
     if not ts:
         raise HTTPException(404, "test set not found")
     return ts
+
+
+@app.post("/api/test-sets/prompt")
+async def test_set_prompt(request: Request):
+    """Build a copy-paste prompt for new test questions from a saved dataset."""
+    body = await _json_object(request)
+    dataset_id = str(body.get("dataset_id") or "").strip()
+    if not dataset_id:
+        _bad("Pick a saved dataset first")
+    ds = store.get_dataset(dataset_id)
+    if not ds:
+        raise HTTPException(404, "dataset not found")
+    try:
+        examples = store.load_dataset_examples(dataset_id)
+    except Exception:
+        examples = []
+    if not examples:
+        _bad("This dataset has no conversations to build questions from")
+    try:
+        count = int(body.get("count") or 10)
+    except (TypeError, ValueError):
+        _bad("count must be a number")
+    count = max(4, min(count, 20))
+    name = ds.get("name") or dataset_id
+    prompt = data_prep.test_question_prompt(name, examples, count)
+    return {"prompt": prompt, "count": count, "dataset_id": dataset_id, "dataset_name": name}
 
 
 @app.post("/api/test-sets")

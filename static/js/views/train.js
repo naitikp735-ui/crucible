@@ -1052,7 +1052,8 @@ function mountRun(el, ctx, runId) {
         <div class="verdict-stats">
           <span><i>Train</i>${fmtLoss(v.initial_train_loss)} → ${fmtLoss(v.final_train_loss)}</span>
           <span><i>Valid</i>${fmtLoss(v.initial_val_loss)} → ${fmtLoss(v.final_val_loss)}</span>
-          <span><i>Change</i>${v.improvement_pct !== null && v.improvement_pct !== undefined ? `${v.improvement_pct > 0 ? '−' : '+'}${Math.abs(v.improvement_pct).toFixed(1)}%` : '—'}</span>
+          <span><i>Train change</i>${v.improvement_pct !== null && v.improvement_pct !== undefined ? `${v.improvement_pct > 0 ? '−' : '+'}${Math.abs(v.improvement_pct).toFixed(1)}%` : '—'}</span>
+          <span><i>Valid change</i>${(typeof v.initial_val_loss === 'number' && typeof v.final_val_loss === 'number' && v.initial_val_loss) ? `${v.final_val_loss > v.initial_val_loss ? '+' : '−'}${Math.abs(((v.final_val_loss - v.initial_val_loss) / v.initial_val_loss) * 100).toFixed(1)}%` : '—'}</span>
         </div>
       </div>`;
     } else if (run.status === 'stopped') {

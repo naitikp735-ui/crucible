@@ -538,7 +538,7 @@ function hfCardHtml(it) {
     const guessC = cols.find(c => /completion|answer|output|response|chosen|label/i.test(c)) || cols[1] || cols[0] || '';
     const st = insp.mapState || (insp.mapState = { split: 'train', max_rows: 500, prompt_col: guessP, completion_col: guessC, system_col: '', name: id.split('/').pop() });
     const canImport = !cols.length || (st.prompt_col && st.completion_col) || (!st.prompt_col && !st.completion_col);
-    inspectHtml = `<div class="hf-inspect" data-hf-inspect="${esc(id)}">
+    inspectHtml = `<div class="hf-inspect" data-hf-panel="${esc(id)}">
       <div class="row-between">
         <div class="row"><span class="mono-label">Split</span><input class="input" style="width:110px" data-hf-field="split" value="${esc(st.split)}"></div>
         <span class="mono-tag">${cols.length} columns · first ${(d.rows || []).length} rows</span>
@@ -624,12 +624,19 @@ async function onHfClick(e) {
 function onHfChange(e) {
   const f = e.target.closest('[data-hf-field]');
   if (!f) return;
-  const card = f.closest('[data-hf-inspect]');
+  const card = f.closest('[data-hf-panel]');
   if (!card) return;
-  const id = card.dataset.hfInspect;
+  const id = card.dataset.hfPanel;
   const st = hfInspect[id]?.mapState;
   if (!st) return;
-  st[f.dataset.hfField] = f.type === 'number' ? Number(f.value) : f.value;
+  const key = f.dataset.hfField;
+  st[key] = f.type === 'number' ? Number(f.value) : f.value;
+  if (key === 'prompt_col' || key === 'completion_col') {
+    const cols = hfInspect[id]?.data?.columns || [];
+    const canImport = !cols.length || (!!st.prompt_col === !!st.completion_col);
+    const btn = card.querySelector('[data-hf-import]');
+    if (btn) btn.disabled = !!hfImporting[id] || !canImport;
+  }
 }
 
 // =====================================================================

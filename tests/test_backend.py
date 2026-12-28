@@ -587,6 +587,25 @@ class Phase1to3Test(unittest.TestCase):
         self.assertEqual(report["valid"], 1)
         self.assertEqual(data_prep.parse_generated_conversations("not json")[0], [])
 
+    def test_data_maker_prompt_quality_rules(self):
+        prompt = data_prep.data_maker_prompt("Pipe is 480.", '{"messages":[]}', 24)
+        for phrase in ("about 60%", "about 20%", "about 10%", "One new fact",
+                       "Paraphrase", "According to the document", "As an AI",
+                       "near-duplicate", "check silently"):
+            self.assertIn(phrase, prompt)
+
+    def test_test_question_prompt_from_dataset(self):
+        examples = [ex("PVC pipe price?", "480"), ex("Do you deliver to Pune?", "Yes, 2 days.")]
+        prompt = data_prep.test_question_prompt("Shop data", examples, 8)
+        for phrase in ("about 8 NEW test questions", "do NOT copy", "NOT covered",
+                       "JSON Lines", '"prompt"', '"expected"', "Shop data", "PVC pipe price?",
+                       "conditions", "comparisons", "how-to", "exceptions"):
+            self.assertIn(phrase, prompt)
+        self.assertIn("2 of 2 rows shown", prompt)
+        big = [ex(f"q{i}", "a" * 50) for i in range(200)]
+        capped = data_prep.test_question_prompt("Big", big, 12, max_rows=5)
+        self.assertIn("5 of 200 rows shown", capped)
+
     def test_model_fit_labels(self):
         self.assertEqual(jobs.model_fit(0.3, 16)["fit_label"], "Fits easily")
         self.assertEqual(jobs.model_fit(4.3, 16)["fit_label"], "Tight")

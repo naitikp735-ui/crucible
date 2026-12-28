@@ -336,21 +336,31 @@ def data_maker_prompt(documents, examples_text, count=24):
     return f"""You are helping build a training dataset for a small local assistant.
 
 Read the source documents below and the example conversations. Write about {count} NEW conversations
-that sound natural and varied, using ONLY facts from the documents.
+that sound like real users talking to that assistant, using ONLY facts from the documents.
 
-Cover all of these kinds of examples:
-- direct questions and answers grounded in the documents
-- follow-up questions in the same conversation (multi-turn: user, assistant, user, assistant)
-- questions whose facts are missing from the documents: the assistant must say it does not know or
-  that the documents do not say, without inventing facts
-- off-topic requests outside the documents' subject: the assistant politely refuses and steers back
-- different phrasings and language mix used in the examples (keep the same tone)
+Mix the kinds of conversations roughly like this:
+- about 60% direct questions and answers grounded in the documents
+- about 20% follow-up questions in the same conversation (multi-turn: user, assistant, user, assistant)
+- about 10% questions whose facts are missing from the documents: the assistant must say it does not know
+  or that the documents do not say, without inventing facts
+- about 10% off-topic requests outside the documents' subject: the assistant politely refuses and steers back
 - include a short system prompt in some conversations if the examples do.
 
-Rules:
+Quality rules:
+- One new fact or scenario per conversation. Cover different sections of the documents; do not make
+  several conversations about the same sentence.
+- Paraphrase naturally. Do not copy sentences from the documents or repeat the same answer template.
+  No filler like "According to the document..." or "As an AI...".
+- Include harder question types too, not just "What is X?": conditions ("what if I cancel?"),
+  comparisons, how-to steps, exceptions, and numbers or limits that appear in the documents.
+- No near-duplicate conversations: never ask the same thing twice in different words.
+- Vary length and wording. Match the tone, language and language mix of the example conversations.
 - NEVER invent prices, policies, names, numbers or facts that are not in the documents.
-- Vary length and wording; do not repeat the same sentence template every time.
-- Output ONLY JSON Lines: one JSON object per line, each with a "messages" array:
+
+Before answering, check silently: every answer is supported by the documents, every conversation is
+distinct, and the total is about {count}.
+
+Output ONLY JSON Lines: one JSON object per line, each with a "messages" array:
   {{"messages":[{{"role":"system","content":"..."}},{{"role":"user","content":"..."}},{{"role":"assistant","content":"..."}}]}}
   Multi-turn rows simply add more user/assistant messages in order. No markdown fences, no commentary.
 
@@ -362,6 +372,48 @@ SOURCE DOCUMENTS:
 EXAMPLE CONVERSATIONS:
 ---
 {examples_text.strip()}
+---
+"""
+
+
+def test_question_prompt(dataset_name, examples, count=10, max_rows=30, max_chars=14000):
+    """Build a copy-paste prompt asking a chat model for NEW test questions from a saved dataset."""
+    lines = []
+    used = 0
+    for e in examples or []:
+        if len(lines) >= max_rows:
+            break
+        line = json.dumps(e, ensure_ascii=False)
+        if used + len(line) + 1 > max_chars:
+            if not lines:
+                line = line[:max_chars]
+            else:
+                break
+        lines.append(line)
+        used += len(line) + 1
+    shown = len(lines)
+    total = len(examples or [])
+    sample = "\n".join(lines) or "(no conversations could be read)"
+    return f"""You are writing a held-out test set for a small local assistant that was trained on the conversations below.
+
+Write about {count} NEW test questions a real user would ask this assistant, each with a short expected answer.
+
+Rules:
+- Same subject and facts as the training conversations, but NEW questions: do NOT copy or lightly reword any training question, and never repeat a question in different words.
+- Spread the questions across different facts and topics from the dataset, not all from one row.
+- Mix question types: direct questions, follow-ups, "what if..." conditions, comparisons, how-to steps, and exceptions.
+- Match the language mix and tone of the training conversations (keep the same language or mixed style).
+- Include 1-2 questions whose answer is NOT covered by the dataset; for those the expected answer says the assistant does not know or cannot find that in its information.
+- Keep expected answers short (1-3 sentences), grounded in the training conversations, and never invented.
+- Do not ask about the dataset itself or general knowledge unrelated to the subject.
+
+Output ONLY JSON Lines: one JSON object per line, with "prompt" and "expected":
+{{"prompt":"...","expected":"..."}}
+No markdown fences, no commentary, no numbering.
+
+TRAINING CONVERSATIONS — dataset: {dataset_name} ({shown} of {total} rows shown; do not copy their questions):
+---
+{sample}
 ---
 """
 
