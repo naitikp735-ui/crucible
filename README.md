@@ -9,6 +9,8 @@ Train your own small language model on your Mac. Crucible is a local AI-model la
 - **No mock metrics.** Every loss point, validation score, adapter delta, next-token probability, API reply, HTTP status and score comes from real work on this machine. Time and memory in the run plan are labelled as estimates.
 - **Simple data folder.** Everything lives in `~/.crucible` (change with `CRUCIBLE_DATA`). The app shows disk use and migrates old repo-local `data/` safely.
 
+**Landing page:** [naitikp735-ui.github.io/crucible](https://naitikp735-ui.github.io/crucible/)
+
 **User guide:** open the app and click **User guide** (or `http://127.0.0.1:7860/guide`). The source is [`docs/guide.html`](docs/guide.html), with a built PDF at [`docs/Crucible-User-Guide.pdf`](docs/Crucible-User-Guide.pdf).
 
 ---
