@@ -112,11 +112,19 @@ def train_verdict(train_points, val_points):
         "final_val_loss": val[-1][1] if val else None,
     }
     vals = [v for _, v in val]
-    overfitting = (
-        len(vals) >= 4
-        and vals[-1] > vals[-2]
-        and vals[-1] > min(vals) * 1.05
-    )
+    overfitting = False
+    if len(vals) >= 2:
+        best_i = min(range(len(vals)), key=vals.__getitem__)
+        best_val = vals[best_i]
+        after_best = vals[best_i + 1:]
+        # Sustained regression from the best validation loss, even if the very
+        # last tick dipped slightly (RUN_001: 2.59 -> 3.71 with a final dip).
+        if best_val > 0 and after_best:
+            over_threshold = sum(1 for v in after_best if v > best_val * 1.05)
+            overfitting = (
+                vals[-1] > best_val * 1.05
+                and over_threshold >= min(2, len(after_best))
+            )
     if final >= initial:
         result.update(code="worse", label="no improvement — final loss ≥ initial loss")
     elif overfitting:

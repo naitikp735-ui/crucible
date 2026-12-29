@@ -476,7 +476,7 @@ async function onListClick(e) {
     if (!ok) return;
     try {
       await api(`/api/datasets/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      if (getWizard().datasetId === id) setWizard({ datasetId: 'sample-hardware-shop' });
+      if (getWizard().datasetId === id) setWizard({ datasetId: null });
       if (selectedId === id) selectedId = null;
       toast('Dataset deleted.', 'info');
       savedSig = '';
@@ -663,7 +663,8 @@ function renderMaker() {
             <textarea class="textarea mono-input" id="dm-examples" rows="6" placeholder='{"messages":[{"role":"user","content":"…"},{"role":"assistant","content":"…"}]}'>${esc(dm.examples)}</textarea>
           </div>
           <div class="row">
-            <div class="field"><label for="dm-count">How many conversations</label><input class="input dm-count-input" id="dm-count" type="number" min="4" max="100" value="${Number(dm.count) || 24}"></div>
+            <div class="field"><label for="dm-count">How many conversations</label><input class="input dm-count-input" id="dm-count" type="number" min="1" step="1" value="${dm.count}">
+              <span class="label-hint">More conversations can use more storage — how many to make is up to you.</span></div>
             <button class="btn btn-secondary" type="button" id="dm-build" style="align-self:flex-end">${icon('file', 14)} Build prompt</button>
             <button class="btn btn-ghost" type="button" id="dm-copy" style="align-self:flex-end" ${dm.prompt ? '' : 'disabled'}>${icon('copy', 14)} Copy prompt</button>
           </div>
@@ -676,7 +677,7 @@ function renderMaker() {
       <section class="panel">
         <div class="panel-head"><span class="section-label">2 · Optional: use your own cloud key</span><span class="mono-tag">$ cost · documents leave this Mac</span></div>
         <div class="panel-body stack">
-          <div class="notice notice-warn">${icon('warn', 15)}<span><strong>Privacy &amp; cost warning:</strong> your documents and examples are sent to the cloud provider you choose, and the provider bills your key. The key is used for this one request only — Crucible does not save or log it. Prefer <em>Copy prompt</em> above if you do not want Crucible to send anything.</span></div>
+          <div class="notice notice-warn">${icon('warn', 15)}<span><strong>Privacy &amp; cost warning:</strong> generating with your own cloud API key costs you money — the provider bills your key for the request. Your documents and examples are sent to the cloud provider you choose. The key is used for this one request only — Crucible does not save or log it. Prefer <em>Copy prompt</em> above if you do not want to pay or send anything.</span></div>
           <form id="dm-cloud-form" class="stack-sm">
             <div class="form-grid">
               <div class="field"><label for="dm-provider">Provider</label>
@@ -748,12 +749,12 @@ function bindMakerEvents(panel) {
   const cnt = panel.querySelector('#dm-count');
   if (docs) docs.addEventListener('input', () => { dm.docs = docs.value; });
   if (ex) ex.addEventListener('input', () => { dm.examples = ex.value; });
-  if (cnt) cnt.addEventListener('input', () => { dm.count = Number(cnt.value) || 24; });
+  if (cnt) cnt.addEventListener('input', () => { dm.count = cnt.value === '' ? 0 : Number(cnt.value); });
   const pick = panel.querySelector('#dm-dataset-pick');
   if (pick) pick.value = dm.datasetPick || '';
   panel.querySelector('#dm-load-examples')?.addEventListener('click', async () => {
-    const id = pick?.value || (stateRef?.datasets || [])[0]?.id;
-    if (!id) { toast('No saved dataset to load examples from.', 'warn'); return; }
+    const id = pick?.value || '';
+    if (!id) { toast('Pick a saved dataset to load examples from.', 'warn'); return; }
     try {
       const res = await api(`/api/datasets/${encodeURIComponent(id)}/examples?limit=10`);
       dm.examples = res.content;
@@ -764,8 +765,11 @@ function bindMakerEvents(panel) {
   });
   panel.querySelector('#dm-build')?.addEventListener('click', async () => {
     if (!dm.docs.trim()) { toast('Paste source documents first.', 'warn'); return; }
+    const count = Number(cnt?.value);
+    if (!Number.isInteger(count) || count < 1) { toast('Enter a positive whole number of conversations.', 'warn'); return; }
+    dm.count = count;
     try {
-      const res = await api('/api/datamaker/prompt', { method: 'POST', body: { documents: dm.docs, examples: dm.examples, count: dm.count } });
+      const res = await api('/api/datamaker/prompt', { method: 'POST', body: { documents: dm.docs, examples: dm.examples, count } });
       dm.prompt = res.prompt; dm.warning = '';
       renderMaker();
     } catch (err) { toast(err.message, 'error'); }
@@ -789,10 +793,13 @@ function bindMakerEvents(panel) {
     const apiKey = keyEl?.value.trim() || '';
     if (!dm.docs.trim()) { toast('Paste source documents first.', 'warn'); return; }
     if (!apiKey) { toast('Enter your own cloud API key, or use Copy prompt instead.', 'warn'); return; }
+    const count = Number(cnt?.value);
+    if (!Number.isInteger(count) || count < 1) { toast('Enter a positive whole number of conversations.', 'warn'); return; }
+    dm.count = count;
     const provider = panel.querySelector('#dm-provider').value;
     const model = panel.querySelector('#dm-model').value.trim();
     const base_url = panel.querySelector('#dm-baseurl')?.value.trim() || '';
-    const payload = { documents: dm.docs, examples: dm.examples, count: dm.count, provider, model, base_url, api_key: apiKey };
+    const payload = { documents: dm.docs, examples: dm.examples, count, provider, model, base_url, api_key: apiKey };
     if (keyEl) keyEl.value = '';
     dm.generating = true; dm.warning = '';
     renderMaker();

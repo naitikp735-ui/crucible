@@ -331,6 +331,21 @@ def parse_generated_conversations(text):
     return examples, report
 
 
+def parse_conversation_count(raw, default=24):
+    """Validate a Data Maker conversation count: any positive whole number."""
+    if raw is None or raw == "":
+        raw = default
+    if isinstance(raw, bool) or (isinstance(raw, float) and not raw.is_integer()):
+        raise ValueError("count must be a positive whole number")
+    try:
+        count = int(raw)
+    except (TypeError, ValueError):
+        raise ValueError("count must be a positive whole number")
+    if count < 1:
+        raise ValueError("count must be a positive whole number")
+    return count
+
+
 def data_maker_prompt(documents, examples_text, count=24):
     """Build the copy-paste prompt for turning documents + example chats into varied conversations."""
     return f"""You are helping build a training dataset for a small local assistant.

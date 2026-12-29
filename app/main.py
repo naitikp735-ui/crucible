@@ -34,6 +34,17 @@ EVENT_PREFIX = "@@C@@ "
 
 # ---------- helpers ----------
 
+def _effective_verdict(run, metrics):
+    """Recompute a finished run's verdict from its recorded curves so fixes apply to old runs too."""
+    if run.get("status") != "done":
+        return run.get("verdict")
+    train = (metrics or {}).get("train") or []
+    valid = (metrics or {}).get("valid") or []
+    if not train:
+        return run.get("verdict")
+    return brain.train_verdict(train, valid)
+
+
 def _bad(msg: str):
     raise HTTPException(status_code=400, detail=msg)
 
@@ -202,8 +213,10 @@ def _preflight(payload: Dict[str, Any]):
     stats = plan["stats"]
     train_rows = stats["train_rows"]
     warnings: List[str] = []
+    steps_per_epoch = max(1, math.ceil(train_rows / max(1, batch))) if train_rows else 1
+    suggested_min = max(5, steps_per_epoch)
+    suggested_max = max(suggested_min, steps_per_epoch * 2)
     if epochs is not None:
-        steps_per_epoch = max(1, math.ceil(train_rows / max(1, batch))) if train_rows else 1
         iters = int(round(epochs * steps_per_epoch))
         if iters > 2000:
             warnings.append(f"{epochs:g} epochs would need {iters} iterations (max 2000); capped at 2000.")
@@ -227,6 +240,11 @@ def _preflight(payload: Dict[str, Any]):
         warnings.append(f"{stats['oversized']} row(s) exceed {max_seq} tokens and will be dropped.")
     if train_rows and actual_epochs < 1:
         warnings.append(f"Less than one epoch ({actual_epochs:.2f}): each training row is seen less than once.")
+    if train_rows and actual_epochs >= 3 and stats["used"] < 100:
+        warnings.append(
+            f"{actual_epochs:.1f} epochs on {stats['used']} rows: small datasets memorize quickly. "
+            f"Try 1–2 epochs (~{suggested_min}–{suggested_max} iterations) and keep the best validation checkpoint."
+        )
     if train_rows and actual_epochs > 12:
         warnings.append(f"High repetition (~{actual_epochs:.0f} epochs): watch validation loss for overfitting. You can refine from the best checkpoint.")
     if iters > 600:
@@ -293,7 +311,9 @@ def _preflight(payload: Dict[str, Any]):
         "can_start": blocker is None, "blocker": blocker,
         "stats": stats, "samples": plan["samples"],
         "epochs": round(actual_epochs, 2), "epochs_requested": epochs,
-        "iterations": iters, "trainable": trainable, "ram": ram,
+        "iterations": iters,
+        "suggested_iters": {"min": suggested_min, "max": suggested_max} if train_rows else None,
+        "trainable": trainable, "ram": ram,
         "warnings": warnings, "config": cfg, "method": method,
         "command_preview": command_preview,
         "time_est": time_est,
@@ -442,7 +462,7 @@ def state():
             "finished_at": r["finished_at"], "duration_s": r["duration_s"],
             "initial_train_loss": r["initial_train_loss"], "final_train_loss": r["final_train_loss"],
             "initial_val_loss": r["initial_val_loss"], "final_val_loss": r["final_val_loss"],
-            "verdict": r["verdict"], "fused_path": r["fused_path"],
+            "verdict": _effective_verdict(r, m), "fused_path": r["fused_path"],
             "adapter_path": r["adapter_path"], "run_dir": r["run_dir"],
             "rank": cfg.get("rank", 8), "num_layers": cfg.get("num_layers"),
             "active_checkpoint": active, "best_step": best.get("step") if best else None,
@@ -750,6 +770,7 @@ def _run_detail(run):
         saved_ckpts.append(item)
     return {
         **run,
+        "verdict": _effective_verdict(run, metrics),
         "metrics": metrics,
         "active_checkpoint": active,
         "best_checkpoint": best,
@@ -779,7 +800,13 @@ def _run_detail(run):
 
 @app.get("/api/runs")
 def runs_list():
-    return {"runs": [store.get_run(r["id"]) for r in store.list_runs()]}
+    out = []
+    for r in store.list_runs():
+        run = store.get_run(r["id"])
+        m = read_json(Path(run["run_dir"]) / "metrics.json", {}) or {}
+        run["verdict"] = _effective_verdict(run, m)
+        out.append(run)
+    return {"runs": out}
 
 
 @app.get("/api/runs/{run_id}")
@@ -1397,10 +1424,9 @@ async def datamaker_prompt(request: Request):
         examples = "\n".join(json.dumps(e, ensure_ascii=False) for e in examples)
     examples = str(examples or "").strip()
     try:
-        count = int(body.get("count") or 24)
-    except (TypeError, ValueError):
-        _bad("count must be a number")
-    count = max(4, min(count, 100))
+        count = data_prep.parse_conversation_count(body.get("count"))
+    except ValueError as e:
+        _bad(str(e))
     prompt = data_prep.data_maker_prompt(documents, examples or "(no example conversations provided)", count)
     return {"prompt": prompt, "count": count}
 
@@ -1517,10 +1543,9 @@ async def datamaker_generate(request: Request):
         examples = "\n".join(json.dumps(e, ensure_ascii=False) for e in examples)
     examples = str(examples or "").strip()
     try:
-        count = int(body.get("count") or 24)
-    except (TypeError, ValueError):
-        _bad("count must be a number")
-    count = max(4, min(count, 100))
+        count = data_prep.parse_conversation_count(body.get("count"))
+    except ValueError as e:
+        _bad(str(e))
     prompt = data_prep.data_maker_prompt(documents, examples or "(no example conversations provided)", count)
     try:
         text, model = await asyncio.to_thread(

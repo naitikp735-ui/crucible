@@ -208,10 +208,10 @@ function renderGenDatasets(s) {
     sel.dataset.sig = sig;
     const prev = genDatasetId || sel.value;
     sel.innerHTML = datasets.length
-      ? datasets.map(d => `<option value="${esc(d.id)}">${esc(d.name)} · ${fmtInt(d.rows)} rows</option>`).join('')
+      ? '<option value="">Pick a dataset…</option>' + datasets.map(d => `<option value="${esc(d.id)}">${esc(d.name)} · ${fmtInt(d.rows)} rows</option>`).join('')
       : '<option value="">No saved datasets yet — make one in Data</option>';
     if (datasets.some(d => d.id === prev)) sel.value = prev;
-    else sel.value = datasets[0]?.id || '';
+    else sel.value = '';
     genDatasetId = sel.value;
   }
   const buildBtn = root.querySelector('#test-gen-build');

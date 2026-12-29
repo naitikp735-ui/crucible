@@ -206,16 +206,18 @@ function mountConfig(el, ctx) {
     optsSig = sig;
     const mSel = $('#cfg-model'), dSel = $('#cfg-dataset');
     const prevModel = mSel.value || s.active_model || getWizard().model || s.default_model;
-    const prevDataset = dSel.value || getWizard().datasetId || 'sample-hardware-shop';
+    const prevDataset = dSel.value || getWizard().datasetId || '';
     mSel.innerHTML = models.length ? models.map(m => `<option value="${esc(m.slug)}">${esc(m.label)} · ${esc(m.params || '')} · ${m.layers || '?'} layers</option>`).join('') : '<option value="">No downloaded models</option>';
-    dSel.innerHTML = datasets.length ? datasets.map(d => `<option value="${esc(d.id)}">${esc(d.name)} · ${fmtInt(d.rows)} rows${d.builtin ? ' · sample' : ''}</option>`).join('') : '<option value="">No datasets</option>';
+    dSel.innerHTML = datasets.length
+      ? '<option value="">Pick a dataset…</option>' + datasets.map(d => `<option value="${esc(d.id)}">${esc(d.name)} · ${fmtInt(d.rows)} rows${d.builtin ? ' · sample' : ''}</option>`).join('')
+      : '<option value="">No datasets</option>';
     if (models.some(m => m.slug === prevModel)) mSel.value = prevModel;
     else if (models.length) mSel.value = models[0].slug;
     if (datasets.some(d => d.id === prevDataset)) dSel.value = prevDataset;
-    else if (datasets.length) dSel.value = datasets[0].id;
+    else dSel.value = '';
     syncModelLayers(true);
     if (mSel.value) setWizard({ model: mSel.value });
-    if (dSel.value) setWizard({ datasetId: dSel.value });
+    setWizard({ datasetId: dSel.value || null });
   }
 
   function modelInfo(slug) {
@@ -314,7 +316,12 @@ function mountConfig(el, ctx) {
     const body = collect();
     if (!body.model || !body.dataset_id) {
       preflight = null; planLoading = false; planError = '';
-      renderPlanError('Download a model and save a dataset first, then the run plan will appear here.', true);
+      const msg = !body.model && !body.dataset_id
+        ? 'Download a model and save a dataset first, then the run plan will appear here.'
+        : !body.model
+          ? 'Download a model first, then the run plan will appear here.'
+          : 'Pick a dataset to see the run plan.';
+      renderPlanError(msg, true);
       return;
     }
     if (!Number.isFinite(body.epochs) || body.epochs < 0.5) {
@@ -370,7 +377,7 @@ function mountConfig(el, ctx) {
         <div class="plan-grid">
           <div class="plan-cell"><span class="mono-label">Usable rows</span><b>${fmtInt(st.valid)}<small>/${fmtInt(st.rows_in)}</small></b><small>${st.oversized ? `${st.oversized} oversized dropped` : 'none oversized'}</small></div>
           <div class="plan-cell"><span class="mono-label">Train / valid</span><b>${fmtInt(st.train_rows)}<small> / ${fmtInt(st.valid_rows)}</small></b><small>90 / 10 split</small></div>
-          <div class="plan-cell"><span class="mono-label">Epochs → iterations</span><b>${Number(p.epochs).toFixed(2)}<small> ep · ${p.iterations} iters</small></b><small>batch ${cfg.batch_size}${cfg.grad_accumulation_steps > 1 ? ` × accum ${cfg.grad_accumulation_steps}` : ''}</small></div>
+          <div class="plan-cell"><span class="mono-label">Epochs → iterations</span><b>${Number(p.epochs).toFixed(2)}<small> ep · ${p.iterations} iters</small></b><small>batch ${cfg.batch_size}${cfg.grad_accumulation_steps > 1 ? ` × accum ${cfg.grad_accumulation_steps}` : ''}</small>${p.suggested_iters ? `<small>suggested ${fmtInt(p.suggested_iters.min)}–${fmtInt(p.suggested_iters.max)} iters (1–2 epochs)</small>` : ''}</div>
           <div class="plan-cell"><span class="mono-label">Trainable</span><b>${Number(tr.pct).toFixed(2)}<small>%</small></b><small>${fmtInt(tr.trainable)} params · rank ${tr.rank}</small></div>
           <div class="plan-cell span-2"><span class="mono-label">Estimated memory</span><b>${fmtNum(ram.estimated_gb, 2)}<small> GB / ${fmtNum(ram.available_gb, 1)} GB free</small></b>
             <div class="mini-meter"><span style="width:${ramPct.toFixed(1)}%"></span></div><small>weights ${ram.weights_gb} GB + activations estimate</small></div>
@@ -426,7 +433,7 @@ function mountConfig(el, ctx) {
 
   const onFieldChange = () => {
     const m = $('#cfg-model').value, d = $('#cfg-dataset').value;
-    if (m || d) setWizard({ ...(m ? { model: m } : {}), ...(d ? { datasetId: d } : {}) });
+    setWizard({ ...(m ? { model: m } : {}), datasetId: d || null });
     clearTimeout(debounce);
     debounce = setTimeout(runPreflight, 280);
   };

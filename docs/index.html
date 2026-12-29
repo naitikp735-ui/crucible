@@ -167,26 +167,22 @@
     .feature-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .planned-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
-  @media (max-width: 760px) {
-    .hero-outer { height: auto; }
-    .hero { position: relative; top: 0; height: auto; min-height: calc(100svh - 24px); margin-top: 12px; }
-    .hero-content { position: relative; min-height: calc(100svh - 24px); padding: 96px 22px 24px; justify-content: flex-end; gap: 22px; }
-    .hero h1 { font-size: 40px; line-height: 1.05; margin-bottom: 14px; }
-    .scroll-cue { display: none; }
-    .core-svg { width: 128%; right: -34%; top: 30%; opacity: .55; }
-    .install-row { flex-direction: column; align-items: stretch; gap: 10px; }
-    .install-row .btn { width: 100%; }
-    .section { padding: 64px var(--pad); }
-    .section + .section { padding-top: 0; }
-    h2 { font-size: 32px; }
-    .how-panel { padding: 28px 20px 20px; }
-    .how-grid, .feature-grid, .planned-grid { grid-template-columns: 1fr; }
-    .how-card { min-height: 0; }
-    .shots { grid-template-columns: 1fr; }
-    .compare-block { padding: 28px 22px; }
-    .local-grid { grid-template-columns: 1fr; gap: 8px; padding: 22px; }
-    .footer-inner { padding: 72px var(--pad) 28px; }
-    .footer-big { margin-bottom: 48px; }
+  /* ---------- Mac-only notice for phones / narrow screens ---------- */
+  .mac-only { display: none; }
+  @media (max-width: 760px), (hover: none) and (pointer: coarse) {
+    .skip, .topbar-wrap, main, footer { display: none; }
+    .mac-only {
+      display: flex; align-items: center; justify-content: center;
+      min-height: 100vh; min-height: 100svh; padding: 24px; background: var(--white);
+    }
+    .mac-only-card {
+      width: min(420px, 100%); border: 1px solid var(--rule); border-radius: var(--radius-panel);
+      padding: 28px 24px; display: flex; flex-direction: column; gap: 14px; background: var(--white);
+    }
+    .mac-only-card h1 { font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -.02em; margin: 0; }
+    .mac-only-card p { margin: 0; color: var(--gray); font-size: 15px; line-height: 1.55; }
+    .mac-only-card code { font-family: var(--mono); font-size: 12.5px; }
+    .mac-only-card .btn { align-self: flex-start; }
   }
   @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }
@@ -196,6 +192,23 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
+
+<div class="mac-only" id="mac-only">
+  <div class="mac-only-card">
+    <a class="brand" href="#top" aria-label="Crucible">
+      <svg viewBox="0 0 32 32" width="28" height="28" fill="none" aria-hidden="true">
+        <rect width="32" height="32" rx="7" fill="#000"/>
+        <path d="M7 5h18l-2.9 13.9L16 26l-6.1-7.1L7 5Z" stroke="#ffffff" stroke-width="1.7" stroke-linejoin="round"/>
+        <path d="M11 10h10M12.8 14.2h6.4" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round"/>
+        <circle cx="16" cy="19" r="1.9" fill="#ffffff"/>
+      </svg>
+      Crucible
+    </a>
+    <h1>Crucible runs on Apple Silicon Macs</h1>
+    <p>Crucible is a Mac desktop app, not a phone or mobile app. Install it on your Mac, run <code>crucible</code>, then open <code>http://127.0.0.1:7860</code> in your browser.</p>
+    <a class="btn btn-ink" href="https://github.com/naitikp735-ui/crucible" target="_blank" rel="noopener">View on GitHub</a>
+  </div>
+</div>
 
 <div class="topbar-wrap">
   <header class="topbar">
@@ -505,7 +518,7 @@
   if (!heroOuter || !hero || !canvas) return;
 
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const narrow = window.matchMedia('(max-width: 760px)');
+  const narrow = window.matchMedia('(max-width: 760px), (hover: none) and (pointer: coarse)');
   const mem = navigator.deviceMemory;
   const cores = navigator.hardwareConcurrency;
   const weak = (typeof mem === 'number' && mem > 0 && mem <= 4) || (typeof cores === 'number' && cores > 0 && cores <= 4);

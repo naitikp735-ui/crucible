@@ -11,6 +11,21 @@
 </head>
 <body>
   <a class="skip-link" href="#view">Skip to content</a>
+  <div class="mac-only-notice" id="mac-only-notice">
+    <div class="mac-only-card">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="38" height="38" fill="none">
+          <rect width="32" height="32" rx="7" fill="#000000"/>
+          <path d="M7 5h18l-2.9 13.9L16 26l-6.1-7.1L7 5Z" stroke="#ffffff" stroke-width="1.7" stroke-linejoin="round"/>
+          <path d="M11 10h10M12.8 14.2h6.4" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round"/>
+          <circle cx="16" cy="19" r="1.9" fill="#ffffff"/>
+        </svg>
+      </span>
+      <h1>Crucible runs on Apple Silicon Macs</h1>
+      <p>Crucible is a Mac desktop app, not a phone or mobile app. On your Mac, install it from GitHub, run <code>crucible</code>, then open <code>http://127.0.0.1:7860</code> in your browser.</p>
+      <p><a class="mac-only-link" href="https://github.com/naitikp735-ui/crucible" target="_blank" rel="noopener">github.com/naitikp735-ui/crucible</a></p>
+    </div>
+  </div>
   <div class="app" id="app">
     <aside class="sidebar glass" id="sidebar" aria-label="Primary navigation">
       <a class="brand" href="#/" aria-label="Crucible home">
@@ -43,7 +58,6 @@
     <main class="main" id="main">
       <header class="topbar">
         <div class="topbar-left">
-          <button class="icon-btn mobile-only" id="menu-btn" aria-label="Open navigation" aria-expanded="false"></button>
           <h1 class="screen-name" id="crumb-current">Models</h1>
         </div>
         <div class="topbar-right">

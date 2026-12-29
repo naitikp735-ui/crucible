@@ -172,6 +172,17 @@ class BrainMathTest(unittest.TestCase):
         over = brain.train_verdict([[1, 2.5], [10, 2.0], [20, 1.8], [30, 1.7], [40, 1.65]],
                                    [[1, 2.4], [10, 2.0], [20, 1.9], [30, 2.05], [40, 2.3]])
         self.assertEqual(over["code"], "overfitting")
+        # RUN_001 shape: validation best at step 50, final tick dipped but is +43% above best.
+        run001 = brain.train_verdict(
+            [[1, 4.2], [25, 1.06], [50, 0.9], [100, 0.4], [270, 0.02]],
+            [[1, 4.344], [50, 2.594], [100, 3.155], [150, 3.425], [200, 3.770],
+             [250, 3.894], [270, 3.712]])
+        self.assertEqual(run001["code"], "overfitting")
+        self.assertIn("overfitting", run001["label"])
+        # A single late tick above the best is not sustained regression.
+        mild = brain.train_verdict([[1, 3.0], [10, 2.0], [20, 1.5], [30, 1.2]],
+                                   [[1, 2.0], [10, 1.7], [20, 1.72]])
+        self.assertEqual(mild["code"], "improved")
         flat = brain.train_verdict([[1, 2.0], [10, 1.995], [20, 1.99], [30, 1.988], [40, 1.986]],
                                    [[1, 2.0], [10, 1.99], [20, 1.985]])
         self.assertEqual(flat["code"], "converged")
@@ -586,6 +597,80 @@ class Phase1to3Test(unittest.TestCase):
         self.assertEqual(len(examples), 1)
         self.assertEqual(report["valid"], 1)
         self.assertEqual(data_prep.parse_generated_conversations("not json")[0], [])
+
+    def test_data_maker_count_positive_and_no_cap(self):
+        self.assertEqual(data_prep.parse_conversation_count(500), 500)
+        self.assertEqual(data_prep.parse_conversation_count("250"), 250)
+        self.assertEqual(data_prep.parse_conversation_count(None), 24)
+        for bad in (0, -5, 1.5, "many", True):
+            with self.assertRaises(ValueError):
+                data_prep.parse_conversation_count(bad)
+        prompt = data_prep.data_maker_prompt("Doc text.", "", 500)
+        self.assertIn("about 500 NEW conversations", prompt)
+        self.assertIn("total is about 500", prompt)
+
+    def test_large_paste_parses_every_valid_row(self):
+        rows = [ex(f"Question {i}?", f"Answer {i}.") for i in range(250)]
+        text = "\n".join(json.dumps(r) for r in rows)
+        examples, report = data_prep.parse_generated_conversations(text)
+        self.assertEqual(len(examples), 250)
+        self.assertEqual(report["valid"], 250)
+        self.assertEqual(report["dropped_duplicates"], 0)
+        self.assertEqual(report["dropped_invalid"], 0)
+        # A fenced JSON array also keeps all rows.
+        fenced = "```json\n" + json.dumps(rows[:194]) + "\n```"
+        examples2, report2 = data_prep.parse_generated_conversations(fenced)
+        self.assertEqual(len(examples2), 194)
+        self.assertEqual(report2["valid"], 194)
+
+    def test_datamaker_endpoints_keep_large_count(self):
+        import os
+        import subprocess
+        import sys
+        script = r"""
+import json
+from fastapi.testclient import TestClient
+from app import main
+
+seen = {}
+def fake_generate(provider, api_key, model, prompt, base_url=None):
+    seen["prompt"] = prompt
+    return json.dumps({"messages": [
+        {"role": "user", "content": "q"},
+        {"role": "assistant", "content": "a"},
+    ]}), "fake-model"
+
+main._cloud_generate = fake_generate
+with TestClient(main.app) as client:
+    r = client.post("/api/datamaker/prompt", json={"documents": "Doc text.", "count": 500})
+    assert r.status_code == 200, r.text
+    p = r.json()
+    r2 = client.post("/api/datamaker/generate", json={
+        "documents": "Doc text.", "count": 500, "api_key": "sk-test"})
+    assert r2.status_code == 200, r2.text
+    g = r2.json()
+    bad = client.post("/api/datamaker/prompt", json={"documents": "Doc text.", "count": 0})
+    print(json.dumps({
+        "prompt_count": p["count"],
+        "prompt_has_500": "about 500 NEW conversations" in p["prompt"],
+        "generate_prompt": seen["prompt"],
+        "generate_examples": len(g["examples"]),
+        "bad_status": bad.status_code,
+    }))
+"""
+        with tempfile.TemporaryDirectory() as td:
+            env = {**os.environ, "CRUCIBLE_DATA": td}
+            proc = subprocess.run(
+                [sys.executable, "-c", script],
+                cwd=str(Path(__file__).resolve().parents[1]),
+                env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout.strip().splitlines()[-1])
+        self.assertEqual(data["prompt_count"], 500)
+        self.assertTrue(data["prompt_has_500"])
+        self.assertIn("about 500 NEW conversations", data["generate_prompt"])
+        self.assertEqual(data["generate_examples"], 1)
+        self.assertEqual(data["bad_status"], 400)
 
     def test_data_maker_prompt_quality_rules(self):
         prompt = data_prep.data_maker_prompt("Pipe is 480.", '{"messages":[]}', 24)

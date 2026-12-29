@@ -29,7 +29,7 @@ const WIZARD_KEY = 'crucible.wizard.v1';
 
 const WIZARD_DEFAULTS = {
   model: null,
-  datasetId: 'sample-hardware-shop',
+  datasetId: null,
   chatChecked: {},
   chatCheckedAt: null,
   evalChecked: {},

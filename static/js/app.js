@@ -76,8 +76,7 @@ function buildNav() {
 }
 
 function closeDrawers() {
-  document.body.classList.remove('nav-open', 'drawer-open');
-  document.getElementById('menu-btn')?.setAttribute('aria-expanded', 'false');
+  document.body.classList.remove('drawer-open');
   document.getElementById('run-drawer-btn')?.setAttribute('aria-expanded', 'false');
   const scrim = document.getElementById('drawer-scrim');
   if (scrim) scrim.hidden = true;
@@ -306,7 +305,6 @@ function renderRoute() {
   document.title = `${route.crumb.replace(' · ', ' ')} — Crucible`;
   setActiveNav(route.nav);
   closeDrawers();
-  document.body.classList.remove('nav-open', 'drawer-open');
   window.scrollTo({ top: 0, behavior: 'auto' });
   try {
     current = route.view.mount(viewEl, ctx, route.params) || {};
@@ -362,16 +360,6 @@ async function refresh(force = false) {
 
 buildNav();
 initHelpDots();
-document.getElementById('menu-btn').innerHTML = icon('menu', 18);
-document.getElementById('menu-btn').addEventListener('click', () => {
-  const open = !document.body.classList.contains('nav-open');
-  closeDrawers();
-  if (open) {
-    document.body.classList.add('nav-open');
-    document.getElementById('menu-btn').setAttribute('aria-expanded', 'true');
-    openScrim();
-  }
-});
 document.getElementById('run-drawer-btn').addEventListener('click', () => {
   if (runCardHidden && window.matchMedia('(min-width: 1180px)').matches) {
     runCardHidden = false;
