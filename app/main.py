@@ -2001,5 +2001,5 @@ def index():
 @app.on_event("startup")
 def startup():
     config.ensure_dirs()
-    store.seed_sample_dataset()
+    store.remove_legacy_sample_dataset()
     store.ensure_default_api_key()

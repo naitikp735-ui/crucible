@@ -13,7 +13,6 @@ DATASETS = DATA / "datasets"
 RUNS = DATA / "runs"
 ADAPTERS = DATA / "adapters"
 EXPORTS = DATA / "exports"
-EXAMPLES = ROOT / "examples"
 STATIC = ROOT / "static"
 DB_PATH = DATA / "app.db"
 
@@ -74,7 +73,7 @@ CATALOG = [
 ]
 
 MODULES = ["q", "k", "v", "o", "gate", "up", "down"]
-SAMPLE_DATASET_ID = "sample-hardware-shop"
+LEGACY_SAMPLE_DATASET_ID = "sample-hardware-shop"
 
 # Plain-language help for every setting (what it does, safe value, when to change).
 SETTING_HELP = {
@@ -159,9 +158,9 @@ SETTING_HELP = {
         "when": "Change only if you want a different random sample/order for comparison.",
     },
     "data_maker_count": {
-        "what": "Approximate number of new conversations the cloud model should write.",
-        "safe": "20–40.",
-        "when": "Ask for more when you have more documents to cover; each extra conversation costs API tokens.",
+        "what": "How many new conversations the cloud model should write. There is no upper cap.",
+        "safe": "Any positive whole number; start small and ask for more if needed.",
+        "when": "Ask for more when you have more documents to cover; more conversations use more storage and API tokens.",
     },
 }
 

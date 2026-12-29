@@ -589,7 +589,7 @@ class Phase1to3Test(unittest.TestCase):
 
     def test_data_maker_prompt_and_parse(self):
         prompt = data_prep.data_maker_prompt("Pipe is 480.", '{"messages":[]}', 30)
-        self.assertIn("about 30 NEW conversations", prompt)
+        self.assertIn("30 NEW conversations", prompt)
         for phrase in ("follow-up", "missing from the documents", "off-topic", "JSON Lines"):
             self.assertIn(phrase, prompt)
         fenced = "```jsonl\n" + json.dumps(ex("q", "a")) + "\n```"
@@ -606,8 +606,8 @@ class Phase1to3Test(unittest.TestCase):
             with self.assertRaises(ValueError):
                 data_prep.parse_conversation_count(bad)
         prompt = data_prep.data_maker_prompt("Doc text.", "", 500)
-        self.assertIn("about 500 NEW conversations", prompt)
-        self.assertIn("total is about 500", prompt)
+        self.assertIn("500 NEW conversations", prompt)
+        self.assertIn("exactly 500 complete conversations", prompt)
 
     def test_large_paste_parses_every_valid_row(self):
         rows = [ex(f"Question {i}?", f"Answer {i}.") for i in range(250)]
@@ -622,6 +622,16 @@ class Phase1to3Test(unittest.TestCase):
         examples2, report2 = data_prep.parse_generated_conversations(fenced)
         self.assertEqual(len(examples2), 194)
         self.assertEqual(report2["valid"], 194)
+
+    def test_paste_500_and_cut_off_row_is_flagged(self):
+        rows = [ex(f"P{i}?", f"A{i}.") for i in range(500)]
+        text = "\n".join(json.dumps(r) for r in rows)
+        examples, report = data_prep.parse_generated_conversations(text)
+        self.assertEqual((len(examples), report["valid"], report["dropped_invalid"]), (500, 500, 0))
+        # A chat reply cut off mid-row keeps all complete rows and marks the tail invalid.
+        cut = "\n".join(json.dumps(r) for r in rows[:94]) + "\n" + json.dumps(rows[94])[:40]
+        examples2, report2 = data_prep.parse_generated_conversations(cut)
+        self.assertEqual((len(examples2), report2["valid"], report2["dropped_invalid"]), (94, 94, 1))
 
     def test_datamaker_endpoints_keep_large_count(self):
         import os
@@ -642,6 +652,21 @@ def fake_generate(provider, api_key, model, prompt, base_url=None):
 
 main._cloud_generate = fake_generate
 with TestClient(main.app) as client:
+    assert client.get("/api/state").json()["datasets"] == [], "no sample dataset should be seeded at startup"
+    from app import config
+    legacy_file = config.DATASETS / "sample-hardware-shop.jsonl"
+    legacy_file.write_text('{"messages":[]}\n')
+    main.store.conn.execute(
+        "INSERT INTO datasets(id,name,filename,rows,train_rows,valid_rows,report_json,created_at,builtin)"
+        " VALUES('sample-hardware-shop','Hardware shop Q&A (sample)','sample-hardware-shop.jsonl',1,1,0,'{}',1.0,1)")
+    main.store.conn.execute(
+        "INSERT INTO datasets(id,name,filename,rows,train_rows,valid_rows,report_json,created_at,builtin)"
+        " VALUES('user-ds','My data','my.jsonl',1,1,0,'{}',1.0,0)")
+    main.store.conn.commit()
+    main.store.remove_legacy_sample_dataset()
+    assert main.store.get_dataset("sample-hardware-shop") is None and not legacy_file.exists()
+    assert main.store.get_dataset("user-ds") is not None
+    main.store.delete_dataset("user-ds")
     r = client.post("/api/datamaker/prompt", json={"documents": "Doc text.", "count": 500})
     assert r.status_code == 200, r.text
     p = r.json()
@@ -650,12 +675,24 @@ with TestClient(main.app) as client:
     assert r2.status_code == 200, r2.text
     g = r2.json()
     bad = client.post("/api/datamaker/prompt", json={"documents": "Doc text.", "count": 0})
+    rows = [json.dumps({"messages": [
+        {"role": "user", "content": f"Q{i}?"},
+        {"role": "assistant", "content": f"A{i}."},
+    ]}) for i in range(500)]
+    pasted = client.post("/api/datamaker/parse", json={"text": "\n".join(rows)})
+    assert pasted.status_code == 200, pasted.text
+    cut = client.post("/api/datamaker/parse", json={
+        "text": "\n".join(rows[:94]) + "\n" + rows[94][:30]})
+    assert cut.status_code == 200, cut.text
     print(json.dumps({
         "prompt_count": p["count"],
-        "prompt_has_500": "about 500 NEW conversations" in p["prompt"],
+        "prompt_has_500": "500 NEW conversations" in p["prompt"],
         "generate_prompt": seen["prompt"],
         "generate_examples": len(g["examples"]),
         "bad_status": bad.status_code,
+        "parsed_500": pasted.json()["report"]["valid"],
+        "cut_valid": cut.json()["report"]["valid"],
+        "cut_invalid": cut.json()["report"]["dropped_invalid"],
     }))
 """
         with tempfile.TemporaryDirectory() as td:
@@ -668,9 +705,11 @@ with TestClient(main.app) as client:
             data = json.loads(proc.stdout.strip().splitlines()[-1])
         self.assertEqual(data["prompt_count"], 500)
         self.assertTrue(data["prompt_has_500"])
-        self.assertIn("about 500 NEW conversations", data["generate_prompt"])
+        self.assertIn("500 NEW conversations", data["generate_prompt"])
         self.assertEqual(data["generate_examples"], 1)
         self.assertEqual(data["bad_status"], 400)
+        self.assertEqual(data["parsed_500"], 500)
+        self.assertEqual((data["cut_valid"], data["cut_invalid"]), (94, 1))
 
     def test_data_maker_prompt_quality_rules(self):
         prompt = data_prep.data_maker_prompt("Pipe is 480.", '{"messages":[]}', 24)

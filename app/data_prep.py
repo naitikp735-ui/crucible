@@ -350,7 +350,7 @@ def data_maker_prompt(documents, examples_text, count=24):
     """Build the copy-paste prompt for turning documents + example chats into varied conversations."""
     return f"""You are helping build a training dataset for a small local assistant.
 
-Read the source documents below and the example conversations. Write about {count} NEW conversations
+Read the source documents below and the example conversations. Write {count} NEW conversations
 that sound like real users talking to that assistant, using ONLY facts from the documents.
 
 Mix the kinds of conversations roughly like this:
@@ -373,7 +373,7 @@ Quality rules:
 - NEVER invent prices, policies, names, numbers or facts that are not in the documents.
 
 Before answering, check silently: every answer is supported by the documents, every conversation is
-distinct, and the total is about {count}.
+distinct, and there are exactly {count} complete conversations. Do not stop early or leave one unfinished.
 
 Output ONLY JSON Lines: one JSON object per line, each with a "messages" array:
   {{"messages":[{{"role":"system","content":"..."}},{{"role":"user","content":"..."}},{{"role":"assistant","content":"..."}}]}}

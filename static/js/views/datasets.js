@@ -417,11 +417,11 @@ function savedUpdate(s) {
         <span class="ds-radio"><i></i></span>
         <span class="ds-main"><strong>${esc(ds.name)}</strong><small>${esc(ds.filename || ds.id)} · ${esc(ds.id)}</small></span>
         <span class="ds-meta"><span class="ds-stat"><i>Rows</i>${fmtInt(ds.rows)}</span><span class="ds-stat"><i>Train</i>${fmtInt(ds.train_rows)}</span><span class="ds-stat"><i>Valid</i>${fmtInt(ds.valid_rows)}</span></span>
-        <span class="ds-tags">${ds.builtin ? '<span class="tag tag-info">Sample</span>' : '<span class="tag">Custom</span>'}${rep.dropped_duplicates ? `<span class="tag tag-amber">${rep.dropped_duplicates} dupes dropped</span>` : ''}</span>
+        <span class="ds-tags">${rep.dropped_duplicates ? `<span class="tag tag-amber">${rep.dropped_duplicates} dupes dropped</span>` : ''}</span>
       </button>
       <div class="ds-actions">
         <button class="btn btn-sm ${chosen === ds.id ? 'btn-secondary' : 'btn-ghost'}" data-use-ds="${esc(ds.id)}" ${chosen === ds.id ? 'aria-pressed="true"' : ''}>${chosen === ds.id ? `${icon('check', 12)} Selected` : 'Use for training'}</button>
-        ${ds.builtin ? `<span class="mono-tag" title="Built-in sample cannot be deleted">Locked</span>` : `<button class="icon-btn" data-del-ds="${esc(ds.id)}" aria-label="Delete ${esc(ds.name)}" title="Delete dataset">${icon('trash', 15)}</button>`}
+        <button class="icon-btn" data-del-ds="${esc(ds.id)}" aria-label="Delete ${esc(ds.name)}" title="Delete dataset">${icon('trash', 15)}</button>
       </div>
     </div>`;
   }).join('');
@@ -708,6 +708,7 @@ function renderMaker() {
           <div class="field">
             <label for="dm-paste">Paste the chat tool's reply</label>
             <textarea class="textarea mono-input" id="dm-paste" rows="5" placeholder='{"messages":[{"role":"user","content":"…"},{"role":"assistant","content":"…"}]}'>${esc(dm.paste)}</textarea>
+            <p class="help">Every complete conversation in the reply is added — there is no cap. If the chat tool stops early or sends only part of the list, click <strong>Add to review list</strong> for this part, then ask it to continue, paste the next part here and click again. New rows are added to the list, not replaced.</p>
           </div>
           <div class="row">
             <button class="btn btn-secondary" type="button" id="dm-parse">${icon('plus', 14)} Add to review list</button>
@@ -825,7 +826,13 @@ function bindMakerEvents(panel) {
       const res = await api('/api/datamaker/parse', { method: 'POST', body: { text: dm.paste } });
       dm.parseReport = res.report || null;
       const n = addMakerExamples(res.examples || []);
-      toast(n ? `Added ${n} conversations to the review list.` : 'No valid conversations found in that text.', n ? 'success' : 'warn');
+      const bad = res.report?.dropped_invalid || 0;
+      if (n) dm.paste = '';
+      toast(
+        n ? `Added ${n} conversations (${dm.examplesList.length} in the list).` : 'No valid conversations found in that text.',
+        n ? 'success' : 'warn',
+        n && bad ? `Skipped ${bad} unreadable row${bad === 1 ? '' : 's'} — the reply may be cut off. Ask the chat tool to continue, paste the next part and add again.` : ''
+      );
       renderMaker();
     } catch (err) { toast(err.message, 'error'); }
   });

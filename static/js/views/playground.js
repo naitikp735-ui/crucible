@@ -45,7 +45,7 @@ export function mount(el, context, params) {
         <div class="chat-messages" id="pg-messages" aria-live="polite" aria-label="Conversation"></div>
         <form class="composer" id="pg-composer">
           <label class="sr-only" for="pg-input">Message</label>
-          <textarea class="composer-input" id="pg-input" rows="1" placeholder="Ask about cement, pipes, stock…" title="Enter to send · Shift+Enter for a new line" aria-describedby="pg-input-hint"></textarea>
+          <textarea class="composer-input" id="pg-input" rows="1" placeholder="Ask about your data…" title="Enter to send · Shift+Enter for a new line" aria-describedby="pg-input-hint"></textarea>
           <span class="sr-only" id="pg-input-hint">Press Enter to send, Shift+Enter for a new line.</span>
           <div class="composer-actions">
             <button class="btn btn-primary" id="pg-send" type="submit">${icon('arrow', 14)} Send</button>
@@ -73,7 +73,7 @@ export function mount(el, context, params) {
           </div>
           <div class="field">
             <label for="pg-system">System prompt <span class="label-hint">optional</span></label>
-            <textarea class="textarea" id="pg-system" rows="3" placeholder="e.g. You are a helpful hardware shop assistant.">${esc(settings.systemPrompt)}</textarea>
+            <textarea class="textarea" id="pg-system" rows="3" placeholder="e.g. You are a helpful support assistant.">${esc(settings.systemPrompt)}</textarea>
           </div>
           <div class="notice notice-info" id="pg-stage-note">Send one message with a base model to sanity-check it before training.</div>
           <a class="btn btn-ghost btn-sm btn-block" href="#/datasets">${icon('data', 13)} Data &amp; feedback ${icon('arrow', 13)}</a>

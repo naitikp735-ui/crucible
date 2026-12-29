@@ -209,7 +209,7 @@ function mountConfig(el, ctx) {
     const prevDataset = dSel.value || getWizard().datasetId || '';
     mSel.innerHTML = models.length ? models.map(m => `<option value="${esc(m.slug)}">${esc(m.label)} · ${esc(m.params || '')} · ${m.layers || '?'} layers</option>`).join('') : '<option value="">No downloaded models</option>';
     dSel.innerHTML = datasets.length
-      ? '<option value="">Pick a dataset…</option>' + datasets.map(d => `<option value="${esc(d.id)}">${esc(d.name)} · ${fmtInt(d.rows)} rows${d.builtin ? ' · sample' : ''}</option>`).join('')
+      ? '<option value="">Pick a dataset…</option>' + datasets.map(d => `<option value="${esc(d.id)}">${esc(d.name)} · ${fmtInt(d.rows)} rows</option>`).join('')
       : '<option value="">No datasets</option>';
     if (models.some(m => m.slug === prevModel)) mSel.value = prevModel;
     else if (models.length) mSel.value = models[0].slug;

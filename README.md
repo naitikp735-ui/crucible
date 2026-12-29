@@ -43,7 +43,7 @@ Installer or PATH issues: add `export PATH="$HOME/.local/bin:$PATH"` to your she
 ./run.sh
 ```
 
-`run.sh` creates `.venv` with `uv` if needed, installs `requirements.txt` on first run, and starts the server on `127.0.0.1:7860`. `run.sh` does not download models or data; open Models to download one, and use the bundled sample dataset or upload your own.
+`run.sh` creates `.venv` with `uv` if needed, installs `requirements.txt` on first run, and starts the server on `127.0.0.1:7860`. `run.sh` does not download models or data; open Models to download one, and upload or generate your own training data.
 
 ---
 
@@ -76,7 +76,7 @@ Real captures of the app (light/dark follow macOS; sidebar on the left, Run card
 7. **Save feedback** in **Playground**. Thumbs-up an answer, or click **Edit answer** to rewrite it. Both appear in **Data → Feedback**, where you can review/delete them and export a new SFT training file or a preference dataset (`prompt`/`chosen`/`rejected`) for ORPO/DPO.
 8. **Serve** on **Serve**. Choose a base model, base + adapter, or fused model; start the local API. Create several keys, each with its own saved system prompt and daily request limit, inspect request logs, and open the **unanswered questions** list. Use the **API tester** to send a real loopback request.
 
-The bundled sample dataset (`examples/sample-hardware-shop.jsonl`, 167 rows) is available in the app; the repo does not pre-download models. First download uses your internet connection.
+The repo does not bundle sample data or pre-download models. Add your own data in the app; downloading a model uses your internet connection once.
 
 ---
 
@@ -160,7 +160,7 @@ Default: `~/.crucible` (override with `CRUCIBLE_DATA=/path`).
 ```
 
 - `tests/test_backend.py` — unit tests for data parsing, system prompt preservation, multi-turn and preference rows, Data Maker prompt/parse, LoRA delta math and verdicts, job state, train commands, PEFT conversion, proof builder, API keys + proxy prompt merge + daily limit 429, test sets/marks, feedback export, request logs/unanswered, model fit labels.
-- `scripts/smoke_test.py` — end-to-end against a live server (starts its own if none; `--no-spawn` uses the one on port 7860): upload sample dataset → preflight → real MLX LoRA training → loss/brain/proof checks → checkpoint switch → base vs adapter evaluation → refine → fuse → key-protected API 401/200 → API tester probes (valid/wrong/empty/offline/non-loopback) → portable bundle + PEFT inspection → remove fused copy → serve base model → stop.
+- `scripts/smoke_test.py` — end-to-end against a live server (starts its own if none; `--no-spawn` uses the one on port 7860): upload generated test dataset → preflight → real MLX LoRA training → loss/brain/proof checks → checkpoint switch → base vs adapter evaluation → refine → fuse → key-protected API 401/200 → API tester probes (valid/wrong/empty/offline/non-loopback) → portable bundle + PEFT inspection → remove fused copy → serve base model → stop.
 - CLI/install checks: `bash -n install.sh`, `.venv/bin/python -m app.cli --help`, `curl -s http://127.0.0.1:7860/guide -o /dev/null -w '%{http_code} %{content_type}\n'`.
 
 Real-app screenshots are in [`screenshots/`](screenshots/).
@@ -226,7 +226,6 @@ Crucible/
 │   └── Crucible-User-Guide.pdf # rendered guide served at /guide
 ├── screenshots/                # real captures of the current UI
 ├── scripts/smoke_test.py       # end-to-end acceptance test
-├── examples/sample-hardware-shop.jsonl
 ├── tests/test_backend.py
 └── LICENSE                     # MIT (app code; Qwen models are Apache 2.0)
 ```

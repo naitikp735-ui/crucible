@@ -181,38 +181,22 @@ class Store:
         d["report"] = json.loads(d.pop("report_json") or "{}")
         return d
 
-    def seed_sample_dataset(self):
-        """Keep the built-in sample in sync with the bundled file (user uploads are untouched)."""
-        src = config.EXAMPLES / "sample-hardware-shop.jsonl"
-        if not src.exists():
-            return
-        text = src.read_text()
-        examples, report = data_prep.parse_dataset_text(text, src.name)
-        if not examples:
-            return
-        train, valid = data_prep.split_examples(examples)
-        normalized = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in examples)
-        dest = config.DATASETS / f"{config.SAMPLE_DATASET_ID}.jsonl"
-        existing = self.get_dataset(config.SAMPLE_DATASET_ID)
-        if existing and dest.exists():
-            try:
-                if dest.read_text() == normalized:
-                    return
-            except OSError:
-                pass
-        dest.write_text(normalized)
+    def remove_legacy_sample_dataset(self):
+        """Remove the old bundled hardware-shop sample from existing installs (user uploads are untouched)."""
+        legacy_id = config.LEGACY_SAMPLE_DATASET_ID
         with self._lock:
-            self.conn.execute(
-                "INSERT OR REPLACE INTO datasets(id,name,filename,rows,train_rows,valid_rows,report_json,created_at,builtin)"
-                " VALUES(?,?,?,?,?,?,?,?,1)",
-                (config.SAMPLE_DATASET_ID, "Hardware shop Q&A (sample)", src.name,
-                 len(examples), len(train), len(valid), json.dumps(report),
-                 existing["created_at"] if existing else time.time()))
-            self.conn.commit()
+            row = self.conn.execute("SELECT builtin FROM datasets WHERE id=?", (legacy_id,)).fetchone()
+            if row and row["builtin"]:
+                self.conn.execute("DELETE FROM datasets WHERE id=?", (legacy_id,))
+                self.conn.commit()
+            else:
+                row = None
+        if row:
+            self.dataset_path(legacy_id).unlink(missing_ok=True)
 
     def list_datasets(self):
         with self._lock:
-            rows = self.conn.execute("SELECT * FROM datasets ORDER BY builtin DESC, created_at DESC").fetchall()
+            rows = self.conn.execute("SELECT * FROM datasets ORDER BY created_at DESC").fetchall()
         return [self._dataset_row(r) for r in rows]
 
     def get_dataset(self, dataset_id):
@@ -261,8 +245,6 @@ class Store:
         ds = self.get_dataset(dataset_id)
         if not ds:
             return False
-        if ds.get("builtin"):
-            raise ValueError("built-in sample dataset cannot be deleted")
         with self._lock:
             self.conn.execute("DELETE FROM datasets WHERE id=?", (dataset_id,))
             self.conn.commit()

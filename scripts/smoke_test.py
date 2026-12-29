@@ -3,7 +3,7 @@
 
 Runs the full local flow against a live Crucible server on 127.0.0.1:7860
 (starting one itself if none is reachable):
-  default 0.5B model -> sample dataset upload -> 40-iteration LoRA training
+  default 0.5B model -> generated test dataset upload -> 40-iteration LoRA training
   -> real loss + brain snapshots + proof manifest verified -> checkpoint switch
   -> base vs adapter evaluation -> refine (+10 iters) -> fuse
   -> key-protected local API -> curl reply -> API tester probe (200/401/offline)
@@ -30,8 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PORT = 7860
 PYTHON = ROOT / ".venv" / "bin" / "python"
-SAMPLE_DATASET = ROOT / "examples" / "sample-hardware-shop.jsonl"
-SMOKE_SYSTEM = "You are a hardware shop assistant. Reply in one short line and quote prices in rupees."
+SMOKE_SYSTEM = "You are a coffee shop assistant. Reply in one short line and quote prices in rupees."
 
 
 class SmokeFailure(RuntimeError):
@@ -177,20 +176,35 @@ def ensure_model(client, state):
 
 
 def upload_sample(client):
-    rows = [json.loads(ln) for ln in SAMPLE_DATASET.read_text(encoding="utf-8").splitlines() if ln.strip()]
-    for row in rows:
-        messages = row.get("messages") or []
-        if not any(m.get("role") == "system" for m in messages):
-            row["messages"] = [{"role": "system", "content": SMOKE_SYSTEM}] + messages
+    items = [
+        ("What does a filter coffee cost?", "A filter coffee costs ₹60."),
+        ("Do you have cold brew?", "Yes, cold brew is ₹140."),
+        ("What time do you open?", "We open at 8 am every day."),
+        ("Do you sell tea?", "Yes, masala chai is ₹30."),
+        ("Is there a discount on 5 coffees?", "Yes, 5 coffees get ₹20 off."),
+        ("Do you deliver?", "Yes, delivery is free within 3 km."),
+        ("What is the closing time?", "We close at 9 pm."),
+        ("Do you have decaf?", "Yes, decaf Americano is ₹120."),
+        ("Can I pay by card?", "Yes, cards and UPI are accepted."),
+        ("Do you have snacks?", "Yes, veg puff is ₹35."),
+    ]
+    rows = []
+    for i in range(30):
+        q, a = items[i % len(items)]
+        rows.append({"messages": [
+            {"role": "system", "content": SMOKE_SYSTEM},
+            {"role": "user", "content": q if i < len(items) else f"{q} (question {i + 1})"},
+            {"role": "assistant", "content": a},
+        ]})
     expected = len(rows)
     content = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
     ds = client.post("/api/datasets", {
-        "name": "Smoke Hardware Shop",
-        "filename": SAMPLE_DATASET.name,
+        "name": "Smoke Coffee Shop",
+        "filename": "smoke-coffee-shop.jsonl",
         "content": content,
     })
     report = ds.get("report") or {}
-    say(ds.get("rows", 0) == expected and ds.get("valid_rows", 0) >= 1, "sample dataset uploaded & validated",
+    say(ds.get("rows", 0) == expected and ds.get("valid_rows", 0) >= 1, "test dataset uploaded & validated",
         f"{ds['id']} · {ds['rows']} rows → {ds['train_rows']} train / {ds['valid_rows']} held-out")
     say(report.get("with_system") == expected, "system prompt kept on every dataset row",
         f"{report.get('with_system')}/{expected} rows with system message")
